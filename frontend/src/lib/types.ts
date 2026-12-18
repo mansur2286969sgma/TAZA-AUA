@@ -1,0 +1,107 @@
+export type LevelKey = "good" | "moderate" | "sensitive" | "unhealthy" | "very_unhealthy" | "hazardous";
+
+export interface Category {
+  key: LevelKey;
+  label: string;
+  color: string;
+}
+
+export interface City {
+  slug: string;
+  name: string;
+  nameEn: string;
+  region: string;
+  lat: number;
+  lon: number;
+  population: number;
+}
+
+export interface Snapshot {
+  ts: string;
+  aqi: number;
+  category: Category;
+  pm25: number | null;
+  pm10: number | null;
+  no2: number | null;
+  so2: number | null;
+  co: number | null;
+  o3: number | null;
+  temperature: number | null;
+  windSpeed: number | null;
+}
+
+export interface CityCard extends City {
+  current: Snapshot | null;
+  change24h: number | null;
+  pm25Avg24h: number | null;
+}
+
+export interface Point {
+  ts: string;
+  aqi: number | null;
+  pm25: number | null;
+  forecast: boolean;
+}
+
+export interface Window {
+  from: string;
+  to: string;
+  avgAqi: number;
+  avgPm25: number | null;
+  category: Category;
+}
+
+export interface CityDetail {
+  city: City;
+  now: string;
+  current: Snapshot | null;
+  change24h: number | null;
+  series: Point[];
+  hourlyProfile: (number | null)[];
+  bestWindow: Window | null;
+  tzOffsetHours: number;
+  stats: {
+    pm25Avg24h: number | null;
+    pm25Avg7d: number | null;
+    pm25Avg30d: number | null;
+    whoDaysExceeded30d: number;
+    daysWithData30d: number;
+    worst7d: { ts: string; aqi: number; pm25: number | null } | null;
+    next24hAqiMin: number | null;
+    next24hAqiMax: number | null;
+  };
+}
+
+export interface RankingItem {
+  slug: string;
+  name: string;
+  region: string;
+  avgPm25: number | null;
+  avgAqi: number | null;
+  maxAqi: number | null;
+  category: Category | null;
+  hours: number;
+}
+
+export interface Status {
+  lastRun: {
+    startedAt: string;
+    finishedAt: string;
+    okCities: number;
+    failedCities: number;
+    error: string | null;
+  } | null;
+  storedHours: number;
+  ai: { enabled: boolean; model: string | null };
+  source: string;
+}
+
+export type Profile = "general" | "child" | "sensitive" | "sport" | "elderly";
+
+export interface Advice {
+  text: string;
+  source: "ai" | "rules";
+  model?: string;
+  note?: string;
+  generatedAt: string;
+}
