@@ -1,0 +1,106 @@
+//! End-to-end tests of the HTTP API on an in-memory database (no network needed).
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use taza_aua_backend::ai::Advisor;
+use taza_aua_backend::analysis::{now_hour, shift};
+use taza_aua_backend::api::{AppState, router};
+use taza_aua_backend::db;
+use taza_aua_backend::openmeteo::HourRow;
+use tower::ServiceExt;
+
+async fn app() -> axum::Router {
+    let pool = db::connect("sqlite::memory:").await.unwrap();
+    let now = now_hour();
+    let rows: Vec<HourRow> = (-48..48)
+        .map(|i| HourRow {
+            ts: shift(&now, i),
+            pm2_5: Some(20.0 + (i.rem_euclid(24)) as f64),
+            us_aqi: Some(60.0 + (i.rem_euclid(24)) as f64),
+            ..Default::default()
+        })
+        .collect();
+    db::upsert_hours(&pool, 4, &rows).await.unwrap(); // Karaganda
+    router(AppState { pool, advisor: Arc::new(Advisor::new(None, 5).unwrap()), tz_offset: 5 })
+}
+
+async fn call(app: axum::Router, method: &str, uri: &str, body: Option<&str>) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json")
+        .body(body.map(|b| Body::from(b.to_owned())).unwrap_or_default())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn lists_all_cities_with_current_data_for_seeded_one() {
+    let (status, body) = call(app().await, "GET", "/api/cities", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let cities = body.as_array().unwrap();
+    assert_eq!(cities.len(), 18);
+    let kar = cities.iter().find(|c| c["slug"] == "karaganda").unwrap();
+    assert!(kar["current"]["aqi"].as_f64().unwrap() >= 60.0);
+    assert!(kar["pm25Avg24h"].is_number());
+    let ast = cities.iter().find(|c| c["slug"] == "astana").unwrap();
+    assert!(ast["current"].is_null());
+}
+
+#[tokio::test]
+async fn city_detail_has_series_forecast_and_window() {
+    let (status, body) = call(app().await, "GET", "/api/cities/karaganda", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let series = body["series"].as_array().unwrap();
+    assert!(series.iter().any(|p| p["forecast"] == true));
+    assert!(series.iter().any(|p| p["forecast"] == false));
+    assert_eq!(body["hourlyProfile"].as_array().unwrap().len(), 24);
+    assert!(body["bestWindow"]["from"].is_string());
+}
+
+#[tokio::test]
+async fn unknown_city_is_404() {
+    let (status, body) = call(app().await, "GET", "/api/cities/atlantis", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body["error"].as_str().unwrap().contains("atlantis"));
+}
+
+#[tokio::test]
+async fn ranking_validates_period() {
+    let (status, body) = call(app().await, "GET", "/api/ranking?period=24h", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["items"][0]["slug"], "karaganda");
+    let (status, _) = call(app().await, "GET", "/api/ranking?period=1y", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn advice_falls_back_to_rules_without_ai() {
+    let (status, body) = call(
+        app().await,
+        "POST",
+        "/api/cities/karaganda/advice",
+        Some(r#"{"profile":"child","question":"Можно гулять?"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["source"], "rules");
+    assert!(body["text"].as_str().unwrap().contains("Караганда"));
+
+    let long = "а".repeat(301);
+    let (status, _) = call(
+        app().await,
+        "POST",
+        "/api/cities/karaganda/advice",
+        Some(&format!(r#"{{"question":"{long}"}}"#)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

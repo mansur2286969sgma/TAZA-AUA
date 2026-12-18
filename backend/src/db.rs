@@ -1,0 +1,187 @@
+use std::str::FromStr;
+
+use serde::Serialize;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::{FromRow, SqlitePool};
+
+use crate::openmeteo::HourRow;
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct City {
+    #[serde(skip)]
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+    pub name_en: String,
+    pub region: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub population: i64,
+}
+
+#[derive(Debug, Clone, FromRow, Default)]
+pub struct Hour {
+    pub city_id: i64,
+    pub ts: String,
+    pub pm2_5: Option<f64>,
+    pub pm10: Option<f64>,
+    pub no2: Option<f64>,
+    pub so2: Option<f64>,
+    pub co: Option<f64>,
+    pub o3: Option<f64>,
+    pub us_aqi: Option<f64>,
+    pub temperature: Option<f64>,
+    pub wind_speed: Option<f64>,
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectorRun {
+    pub started_at: String,
+    pub finished_at: String,
+    pub ok_cities: i64,
+    pub failed_cities: i64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct RankingRow {
+    pub city_id: i64,
+    pub avg_pm25: Option<f64>,
+    pub avg_aqi: Option<f64>,
+    pub max_aqi: Option<f64>,
+    pub hours: i64,
+}
+
+pub async fn connect(url: &str) -> anyhow::Result<SqlitePool> {
+    if let Some(path) = url
+        .strip_prefix("sqlite://")
+        .map(|p| p.split('?').next().unwrap_or(p))
+        && let Some(parent) = std::path::Path::new(path).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let options = SqliteConnectOptions::from_str(url)?
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(5)
+        .connect_with(options)
+        .await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    Ok(pool)
+}
+
+pub async fn cities(pool: &SqlitePool) -> sqlx::Result<Vec<City>> {
+    sqlx::query_as("SELECT * FROM cities ORDER BY population DESC")
+        .fetch_all(pool)
+        .await
+}
+
+pub async fn city_by_slug(pool: &SqlitePool, slug: &str) -> sqlx::Result<Option<City>> {
+    sqlx::query_as("SELECT * FROM cities WHERE slug = ?")
+        .bind(slug)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Hours for one city (or all cities when `city_id` is None) within `[from, to]`, sorted by time.
+pub async fn hours(
+    pool: &SqlitePool,
+    city_id: Option<i64>,
+    from: &str,
+    to: &str,
+) -> sqlx::Result<Vec<Hour>> {
+    sqlx::query_as(
+        "SELECT * FROM hourly
+         WHERE (?1 IS NULL OR city_id = ?1) AND ts >= ?2 AND ts <= ?3
+         ORDER BY city_id, ts",
+    )
+    .bind(city_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn observed_hours_count(pool: &SqlitePool, city_id: i64, now: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM hourly WHERE city_id = ? AND ts <= ?")
+        .bind(city_id)
+        .bind(now)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn total_hours(pool: &SqlitePool) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM hourly")
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn upsert_hours(pool: &SqlitePool, city_id: i64, rows: &[HourRow]) -> sqlx::Result<()> {
+    let mut tx = pool.begin().await?;
+    for r in rows {
+        sqlx::query(
+            "INSERT INTO hourly (city_id, ts, pm2_5, pm10, no2, so2, co, o3, us_aqi, temperature, wind_speed)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(city_id, ts) DO UPDATE SET
+               pm2_5 = excluded.pm2_5, pm10 = excluded.pm10, no2 = excluded.no2, so2 = excluded.so2,
+               co = excluded.co, o3 = excluded.o3, us_aqi = excluded.us_aqi,
+               temperature = COALESCE(excluded.temperature, hourly.temperature),
+               wind_speed = COALESCE(excluded.wind_speed, hourly.wind_speed)",
+        )
+        .bind(city_id)
+        .bind(&r.ts)
+        .bind(r.pm2_5)
+        .bind(r.pm10)
+        .bind(r.no2)
+        .bind(r.so2)
+        .bind(r.co)
+        .bind(r.o3)
+        .bind(r.us_aqi)
+        .bind(r.temperature)
+        .bind(r.wind_speed)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+pub async fn record_run(pool: &SqlitePool, run: &CollectorRun) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO collector_runs (started_at, finished_at, ok_cities, failed_cities, error)
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&run.started_at)
+    .bind(&run.finished_at)
+    .bind(run.ok_cities)
+    .bind(run.failed_cities)
+    .bind(&run.error)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn last_run(pool: &SqlitePool) -> sqlx::Result<Option<CollectorRun>> {
+    sqlx::query_as(
+        "SELECT started_at, finished_at, ok_cities, failed_cities, error
+         FROM collector_runs ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn ranking(pool: &SqlitePool, from: &str, to: &str) -> sqlx::Result<Vec<RankingRow>> {
+    sqlx::query_as(
+        "SELECT city_id, AVG(pm2_5) AS avg_pm25, AVG(us_aqi) AS avg_aqi, MAX(us_aqi) AS max_aqi,
+                COUNT(*) AS hours
+         FROM hourly WHERE ts >= ? AND ts <= ?
+         GROUP BY city_id",
+    )
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await
+}

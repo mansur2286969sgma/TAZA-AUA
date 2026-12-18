@@ -1,0 +1,331 @@
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+
+use crate::ai::{AdviceContext, Advisor, Profile};
+use crate::analysis::{self as an, Snapshot, Window};
+use crate::aqi::{self, Level};
+use crate::db::{self, City, Hour};
+use crate::error::{ApiError, ApiResult};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: SqlitePool,
+    pub advisor: Arc<Advisor>,
+    pub tz_offset: i64,
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route("/api/status", get(status))
+        .route("/api/cities", get(list_cities))
+        .route("/api/cities/{slug}", get(city_detail))
+        .route("/api/cities/{slug}/advice", post(advice))
+        .route("/api/ranking", get(ranking))
+        .with_state(state)
+}
+
+async fn status(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({
+        "lastRun": db::last_run(&s.pool).await?,
+        "storedHours": db::total_hours(&s.pool).await?,
+        "ai": { "enabled": s.advisor.model().is_some(), "model": s.advisor.model() },
+        "source": "Open-Meteo Air Quality API (CAMS)",
+    })))
+}
+
+async fn find_city(pool: &SqlitePool, slug: &str) -> ApiResult<City> {
+    db::city_by_slug(pool, slug)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("Город «{slug}» не найден")))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CityCard {
+    #[serde(flatten)]
+    city: City,
+    current: Option<Snapshot>,
+    change_24h: Option<f64>,
+    #[serde(rename = "pm25Avg24h")]
+    avg_pm25_24h: Option<f64>,
+}
+
+async fn list_cities(State(s): State<AppState>) -> ApiResult<Json<Vec<CityCard>>> {
+    let now = an::now_hour();
+    let day_ago = an::shift(&now, -25);
+    let cities = db::cities(&s.pool).await?;
+    let all = db::hours(&s.pool, None, &day_ago, &now).await?;
+    let cards = cities
+        .into_iter()
+        .map(|city| {
+            let hours: Vec<Hour> = all
+                .iter()
+                .filter(|h| h.city_id == city.id)
+                .cloned()
+                .collect();
+            let cur = an::current(&hours, &now);
+            CityCard {
+                current: cur.and_then(an::snapshot),
+                change_24h: cur.and_then(|c| an::change_24h(&hours, c)),
+                avg_pm25_24h: an::avg_pm25(&hours, &an::shift(&now, -24), &now),
+                city,
+            }
+        })
+        .collect();
+    Ok(Json(cards))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Point {
+    ts: String,
+    aqi: Option<f64>,
+    pm25: Option<f64>,
+    forecast: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Worst {
+    ts: String,
+    aqi: f64,
+    pm25: Option<f64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Stats {
+    #[serde(rename = "pm25Avg24h")]
+    avg_pm25_24h: Option<f64>,
+    #[serde(rename = "pm25Avg7d")]
+    avg_pm25_7d: Option<f64>,
+    #[serde(rename = "pm25Avg30d")]
+    avg_pm25_30d: Option<f64>,
+    who_days_exceeded_30d: usize,
+    days_with_data_30d: usize,
+    worst_7d: Option<Worst>,
+    next_24h_aqi_min: Option<f64>,
+    next_24h_aqi_max: Option<f64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CityDetail {
+    city: City,
+    now: String,
+    current: Option<Snapshot>,
+    change_24h: Option<f64>,
+    series: Vec<Point>,
+    hourly_profile: Vec<Option<f64>>,
+    best_window: Option<Window>,
+    stats: Stats,
+    tz_offset_hours: i64,
+}
+
+fn next_24h_range(hours: &[Hour], now: &str) -> (Option<f64>, Option<f64>) {
+    let end = an::shift(now, 24);
+    let values: Vec<f64> = hours
+        .iter()
+        .filter(|h| h.ts.as_str() > now && h.ts.as_str() <= end.as_str())
+        .filter_map(an::aqi_of)
+        .collect();
+    (
+        values.iter().copied().reduce(f64::min).map(f64::round),
+        values.iter().copied().reduce(f64::max).map(f64::round),
+    )
+}
+
+async fn city_detail(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<CityDetail>> {
+    let city = find_city(&s.pool, &slug).await?;
+    let now = an::now_hour();
+    let hours = db::hours(
+        &s.pool,
+        Some(city.id),
+        &an::shift(&now, -30 * 24),
+        &an::shift(&now, 96),
+    )
+    .await?;
+    let past: Vec<Hour> = hours.iter().filter(|h| h.ts <= now).cloned().collect();
+    let week_ago = an::shift(&now, -7 * 24);
+
+    let cur = an::current(&hours, &now);
+    let series = hours
+        .iter()
+        .filter(|h| h.ts >= week_ago)
+        .map(|h| Point {
+            ts: h.ts.clone(),
+            aqi: an::aqi_of(h).map(f64::round),
+            pm25: h.pm2_5.map(aqi::round1),
+            forecast: h.ts > now,
+        })
+        .collect();
+    let (who_exceeded, who_days) = an::who_days_exceeded(&past, s.tz_offset);
+    let (next_min, next_max) = next_24h_range(&hours, &now);
+
+    Ok(Json(CityDetail {
+        current: cur.and_then(an::snapshot),
+        change_24h: cur.and_then(|c| an::change_24h(&hours, c)),
+        series,
+        hourly_profile: an::hourly_profile(&past, s.tz_offset),
+        best_window: an::best_window(&hours, &now, s.tz_offset, 2),
+        stats: Stats {
+            avg_pm25_24h: an::avg_pm25(&past, &an::shift(&now, -24), &now),
+            avg_pm25_7d: an::avg_pm25(&past, &week_ago, &now),
+            avg_pm25_30d: an::avg_pm25(&past, &an::shift(&now, -30 * 24), &now),
+            who_days_exceeded_30d: who_exceeded,
+            days_with_data_30d: who_days,
+            worst_7d: an::worst(&past, &week_ago, &now).map(|h| Worst {
+                ts: h.ts.clone(),
+                aqi: an::aqi_of(h).unwrap_or_default().round(),
+                pm25: h.pm2_5.map(aqi::round1),
+            }),
+            next_24h_aqi_min: next_min,
+            next_24h_aqi_max: next_max,
+        },
+        tz_offset_hours: s.tz_offset,
+        now,
+        city,
+    }))
+}
+
+#[derive(Deserialize)]
+struct RankingQuery {
+    period: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RankingItem {
+    slug: String,
+    name: String,
+    region: String,
+    avg_pm25: Option<f64>,
+    avg_aqi: Option<f64>,
+    max_aqi: Option<f64>,
+    category: Option<aqi::Category>,
+    hours: i64,
+}
+
+async fn ranking(
+    State(s): State<AppState>,
+    Query(q): Query<RankingQuery>,
+) -> ApiResult<Json<Value>> {
+    let period = q.period.unwrap_or_else(|| "7d".into());
+    let hours_back = match period.as_str() {
+        "24h" => 24,
+        "7d" => 7 * 24,
+        "30d" => 30 * 24,
+        other => {
+            return Err(ApiError::BadRequest(format!(
+                "Неизвестный период «{other}» (24h, 7d, 30d)"
+            )));
+        }
+    };
+    let now = an::now_hour();
+    let cities = db::cities(&s.pool).await?;
+    let rows = db::ranking(&s.pool, &an::shift(&now, -hours_back), &now).await?;
+    let mut items: Vec<RankingItem> = cities
+        .into_iter()
+        .map(|c| {
+            let row = rows.iter().find(|r| r.city_id == c.id);
+            let avg_aqi = row.and_then(|r| r.avg_aqi).map(f64::round);
+            RankingItem {
+                avg_pm25: row.and_then(|r| r.avg_pm25).map(aqi::round1),
+                max_aqi: row.and_then(|r| r.max_aqi).map(f64::round),
+                category: avg_aqi.map(|a| Level::from_aqi(a).category()),
+                hours: row.map_or(0, |r| r.hours),
+                avg_aqi,
+                slug: c.slug,
+                name: c.name,
+                region: c.region,
+            }
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        b.avg_pm25
+            .unwrap_or(-1.0)
+            .total_cmp(&a.avg_pm25.unwrap_or(-1.0))
+    });
+    Ok(Json(json!({ "period": period, "items": items })))
+}
+
+#[derive(Deserialize)]
+struct AdviceRequest {
+    profile: Option<Profile>,
+    question: Option<String>,
+}
+
+async fn advice(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+    Json(req): Json<AdviceRequest>,
+) -> ApiResult<Json<crate::ai::Advice>> {
+    let city = find_city(&s.pool, &slug).await?;
+    let question = req
+        .question
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty());
+    if question.is_some_and(|q| q.chars().count() > 300) {
+        return Err(ApiError::BadRequest(
+            "Вопрос слишком длинный (максимум 300 символов)".into(),
+        ));
+    }
+    let profile = req.profile.unwrap_or(Profile::General);
+    let now = an::now_hour();
+    let hours = db::hours(
+        &s.pool,
+        Some(city.id),
+        &an::shift(&now, -25),
+        &an::shift(&now, 24),
+    )
+    .await?;
+    let ctx = build_context(&city, &hours, &now, s.tz_offset);
+    let cache_key = question
+        .is_none()
+        .then(|| format!("{}:{profile:?}:{now}", city.slug));
+    Ok(Json(
+        s.advisor.advise(&ctx, profile, question, cache_key).await,
+    ))
+}
+
+fn build_context(city: &City, hours: &[Hour], now: &str, tz: i64) -> AdviceContext {
+    let cur = an::current(hours, now);
+    let aqi_now = cur.and_then(an::aqi_of).map(f64::round);
+    let window = an::best_window(hours, now, tz, 2);
+    let (next_min, next_max) = next_24h_range(hours, now);
+    AdviceContext {
+        city: city.name.clone(),
+        local_time_now: an::local_time_label(now, tz),
+        aqi_now,
+        level_now: aqi_now.map(Level::from_aqi),
+        level_label: aqi_now.map(|a| Level::from_aqi(a).label().to_owned()),
+        pm25_now: cur.and_then(|h| h.pm2_5).map(aqi::round1),
+        pm10_now: cur.and_then(|h| h.pm10).map(aqi::round1),
+        temperature_c: cur.and_then(|h| h.temperature),
+        wind_kmh: cur.and_then(|h| h.wind_speed),
+        aqi_change_24h: cur.and_then(|c| an::change_24h(hours, c)),
+        pm25_avg_24h: an::avg_pm25(hours, &an::shift(now, -24), now),
+        next_24h_aqi_min: next_min,
+        next_24h_aqi_max: next_max,
+        best_window_local: window.as_ref().map(|w| {
+            format!(
+                "{}–{}",
+                an::local_time_label(&w.from, tz),
+                an::local_time_label(&w.to, tz)
+            )
+        }),
+        best_window_aqi: window.map(|w| w.avg_aqi),
+        who_daily_pm25_limit: aqi::WHO_PM25_DAILY,
+    }
+}

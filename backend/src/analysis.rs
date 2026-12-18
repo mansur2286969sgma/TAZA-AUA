@@ -1,0 +1,254 @@
+//! Pure functions that turn raw hourly rows into what the UI and the AI need.
+//! Timestamps are UTC strings "YYYY-MM-DDTHH:MM", so they sort and compare as text.
+
+use chrono::{Duration, NaiveDateTime, Timelike, Utc};
+use serde::Serialize;
+
+use crate::aqi::{self, Category, Level};
+use crate::db::Hour;
+
+const TS_FORMAT: &str = "%Y-%m-%dT%H:%M";
+
+pub fn now_hour() -> String {
+    Utc::now().naive_utc().format("%Y-%m-%dT%H:00").to_string()
+}
+
+pub fn parse_ts(ts: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(ts, TS_FORMAT).ok()
+}
+
+pub fn shift(ts: &str, hours: i64) -> String {
+    parse_ts(ts)
+        .map(|t| (t + Duration::hours(hours)).format(TS_FORMAT).to_string())
+        .unwrap_or_else(|| ts.to_owned())
+}
+
+fn local_hour(ts: &str, tz_offset: i64) -> Option<u32> {
+    parse_ts(ts).map(|t| (t + Duration::hours(tz_offset)).hour())
+}
+
+fn local_date(ts: &str, tz_offset: i64) -> Option<String> {
+    parse_ts(ts).map(|t| {
+        (t + Duration::hours(tz_offset))
+            .format("%Y-%m-%d")
+            .to_string()
+    })
+}
+
+/// "19:00" in local time.
+pub fn local_time_label(ts: &str, tz_offset: i64) -> String {
+    parse_ts(ts)
+        .map(|t| (t + Duration::hours(tz_offset)).format("%H:%M").to_string())
+        .unwrap_or_else(|| ts.to_owned())
+}
+
+pub fn aqi_of(h: &Hour) -> Option<f64> {
+    h.us_aqi.or_else(|| h.pm2_5.map(aqi::aqi_from_pm25))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub ts: String,
+    pub aqi: f64,
+    pub category: Category,
+    pub pm25: Option<f64>,
+    pub pm10: Option<f64>,
+    pub no2: Option<f64>,
+    pub so2: Option<f64>,
+    pub co: Option<f64>,
+    pub o3: Option<f64>,
+    pub temperature: Option<f64>,
+    pub wind_speed: Option<f64>,
+}
+
+pub fn snapshot(h: &Hour) -> Option<Snapshot> {
+    let aqi = aqi_of(h)?;
+    Some(Snapshot {
+        ts: h.ts.clone(),
+        aqi: aqi.round(),
+        category: Level::from_aqi(aqi).category(),
+        pm25: h.pm2_5.map(aqi::round1),
+        pm10: h.pm10.map(aqi::round1),
+        no2: h.no2.map(aqi::round1),
+        so2: h.so2.map(aqi::round1),
+        co: h.co.map(|v| v.round()),
+        o3: h.o3.map(aqi::round1),
+        temperature: h.temperature.map(aqi::round1),
+        wind_speed: h.wind_speed.map(aqi::round1),
+    })
+}
+
+/// Latest hour at or before `now` that has data. `hours` must be sorted by ts.
+pub fn current<'a>(hours: &'a [Hour], now: &str) -> Option<&'a Hour> {
+    hours
+        .iter()
+        .rev()
+        .find(|h| h.ts.as_str() <= now && aqi_of(h).is_some())
+}
+
+/// AQI change versus the same hour a day earlier.
+pub fn change_24h(hours: &[Hour], cur: &Hour) -> Option<f64> {
+    let before = shift(&cur.ts, -24);
+    let prev = hours.iter().find(|h| h.ts == before).and_then(aqi_of)?;
+    Some((aqi_of(cur)? - prev).round())
+}
+
+pub fn avg_pm25(hours: &[Hour], from: &str, to: &str) -> Option<f64> {
+    aqi::mean(
+        hours
+            .iter()
+            .filter(|h| h.ts.as_str() >= from && h.ts.as_str() <= to)
+            .filter_map(|h| h.pm2_5),
+    )
+    .map(aqi::round1)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Window {
+    pub from: String,
+    pub to: String,
+    pub avg_aqi: f64,
+    pub avg_pm25: Option<f64>,
+    pub category: Category,
+}
+
+/// Cleanest `len`-hour window in the next 24 hours, only during daytime (07:00–22:00 local).
+pub fn best_window(hours: &[Hour], now: &str, tz_offset: i64, len: usize) -> Option<Window> {
+    let end = shift(now, 24);
+    let upcoming: Vec<&Hour> = hours
+        .iter()
+        .filter(|h| h.ts.as_str() >= now && h.ts.as_str() <= end.as_str())
+        .filter(|h| aqi_of(h).is_some())
+        .collect();
+    let daytime = |h: &Hour| local_hour(&h.ts, tz_offset).is_some_and(|hr| (7..22).contains(&hr));
+
+    upcoming
+        .windows(len)
+        .filter(|w| w.iter().all(|h| daytime(h)))
+        // consecutive hours only
+        .filter(|w| shift(&w[0].ts, len as i64 - 1) == w[len - 1].ts)
+        .map(|w| {
+            let avg = aqi::mean(w.iter().filter_map(|h| aqi_of(h))).unwrap_or(f64::MAX);
+            (w, avg)
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(w, avg)| Window {
+            from: w[0].ts.clone(),
+            to: shift(&w[len - 1].ts, 1),
+            avg_aqi: avg.round(),
+            avg_pm25: aqi::mean(w.iter().filter_map(|h| h.pm2_5)).map(aqi::round1),
+            category: Level::from_aqi(avg).category(),
+        })
+}
+
+/// Average PM2.5 by local hour of day — shows the evening heating peak in coal-heated cities.
+pub fn hourly_profile(hours: &[Hour], tz_offset: i64) -> Vec<Option<f64>> {
+    let mut sums = [(0.0f64, 0u32); 24];
+    for h in hours {
+        if let (Some(hr), Some(v)) = (local_hour(&h.ts, tz_offset), h.pm2_5) {
+            sums[hr as usize].0 += v;
+            sums[hr as usize].1 += 1;
+        }
+    }
+    sums.iter()
+        .map(|(s, n)| (*n > 0).then(|| aqi::round1(s / *n as f64)))
+        .collect()
+}
+
+/// Number of local days whose mean PM2.5 is above the WHO daily guideline (needs ≥18 hours of data).
+pub fn who_days_exceeded(hours: &[Hour], tz_offset: i64) -> (usize, usize) {
+    use std::collections::BTreeMap;
+    let mut days: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    for h in hours {
+        if let (Some(d), Some(v)) = (local_date(&h.ts, tz_offset), h.pm2_5) {
+            days.entry(d).or_default().push(v);
+        }
+    }
+    let full: Vec<f64> = days
+        .values()
+        .filter(|v| v.len() >= 18)
+        .filter_map(|v| aqi::mean(v.iter().copied()))
+        .collect();
+    let exceeded = full.iter().filter(|m| **m > aqi::WHO_PM25_DAILY).count();
+    (exceeded, full.len())
+}
+
+pub fn worst<'a>(hours: &'a [Hour], from: &str, to: &str) -> Option<&'a Hour> {
+    hours
+        .iter()
+        .filter(|h| h.ts.as_str() >= from && h.ts.as_str() <= to)
+        .filter(|h| aqi_of(h).is_some())
+        .max_by(|a, b| {
+            aqi_of(a)
+                .unwrap_or(0.0)
+                .total_cmp(&aqi_of(b).unwrap_or(0.0))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hour(ts: &str, pm: f64) -> Hour {
+        Hour {
+            ts: ts.into(),
+            pm2_5: Some(pm),
+            ..Default::default()
+        }
+    }
+
+    fn day(date: &str, values: impl Fn(u32) -> f64) -> Vec<Hour> {
+        (0..24)
+            .map(|h| hour(&format!("{date}T{h:02}:00"), values(h)))
+            .collect()
+    }
+
+    #[test]
+    fn shift_crosses_days() {
+        assert_eq!(shift("2026-12-31T23:00", 2), "2027-01-01T01:00");
+        assert_eq!(shift("2026-12-18T00:00", -24), "2026-12-17T00:00");
+    }
+
+    #[test]
+    fn current_ignores_future_and_empty_hours() {
+        let mut hours = day("2026-12-18", |h| h as f64);
+        hours[10].pm2_5 = None;
+        let cur = current(&hours, "2026-12-18T10:00").unwrap();
+        assert_eq!(cur.ts, "2026-12-18T09:00");
+    }
+
+    #[test]
+    fn best_window_is_daytime_and_cleanest() {
+        // UTC+5: local 07:00 = 02:00 UTC. Make 09:00–10:00 UTC (14–15 local) the cleanest daytime hours,
+        // and 22:00 UTC (03:00 local, night) even cleaner — it must be ignored.
+        let mut hours = day("2026-12-18", |h| match h {
+            9 | 10 => 5.0,
+            22 => 1.0,
+            _ => 60.0,
+        });
+        hours.extend(day("2026-12-19", |_| 60.0));
+        let w = best_window(&hours, "2026-12-18T00:00", 5, 2).unwrap();
+        assert_eq!(w.from, "2026-12-18T09:00");
+        assert_eq!(w.to, "2026-12-18T11:00");
+        assert!(w.avg_aqi < 51.0);
+    }
+
+    #[test]
+    fn profile_uses_local_hours() {
+        let hours = day("2026-12-18", |h| if h == 14 { 100.0 } else { 10.0 });
+        let p = hourly_profile(&hours, 5);
+        assert_eq!(p[19], Some(100.0)); // 14 UTC = 19 local
+        assert_eq!(p[0], Some(10.0));
+    }
+
+    #[test]
+    fn who_days_counts_only_full_days() {
+        let mut hours = day("2026-12-16", |_| 30.0);
+        hours.extend(day("2026-12-17", |_| 5.0));
+        hours.push(hour("2026-12-18T05:00", 99.0));
+        let (exceeded, total) = who_days_exceeded(&hours, 0);
+        assert_eq!((exceeded, total), (1, 2));
+    }
+}
