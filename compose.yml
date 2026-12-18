@@ -1,0 +1,44 @@
+# docker compose up -d --build  →  http://localhost:3000
+name: taza-aua
+
+services:
+  backend:
+    build: ./backend
+    environment:
+      BIND_ADDRESS: "0.0.0.0:8081"
+      DATABASE_URL: "sqlite:///app/data/taza-aua.sqlite?mode=rwc"
+      COLLECT_INTERVAL_MIN: "${COLLECT_INTERVAL_MIN:-60}"
+      TZ_OFFSET_HOURS: "${TZ_OFFSET_HOURS:-5}"
+      AI_BASE_URL: "${AI_BASE_URL:-}"
+      AI_API_KEY: "${AI_API_KEY:-}"
+      AI_MODEL: "${AI_MODEL:-}"
+      AI_MAX_PER_MINUTE: "${AI_MAX_PER_MINUTE:-20}"
+      RUST_LOG: "info"
+    volumes:
+      - backend_data:/app/data
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_API_URL: "http://backend:8081/api"
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Optional local LLM: docker compose --profile local-ai up -d --build
+  # then set AI_BASE_URL=http://ollama:11434/v1 and AI_MODEL=qwen3:8b in .env
+  # and pull the model once: docker compose exec ollama ollama pull qwen3:8b
+  ollama:
+    image: ollama/ollama
+    profiles: ["local-ai"]
+    volumes:
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  backend_data:
+  ollama_models:
