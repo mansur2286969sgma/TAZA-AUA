@@ -35,6 +35,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/cities/{slug}/export.csv", get(export_csv))
         .route("/api/ranking", get(ranking))
         .route("/api/digest", get(digest))
+        .route("/api/accuracy", get(accuracy))
         .with_state(state)
 }
 
@@ -521,4 +522,40 @@ async fn export_csv(
         ],
         csv,
     ))
+}
+
+#[derive(Deserialize)]
+struct AccuracyQuery {
+    city: Option<String>,
+    days: Option<i64>,
+}
+
+/// How good the forecast was: forecasts made 6/24/48/72 h ahead vs what was later observed.
+async fn accuracy(
+    State(s): State<AppState>,
+    Query(q): Query<AccuracyQuery>,
+) -> ApiResult<Json<Value>> {
+    let days = q.days.unwrap_or(30);
+    if !(1..=120).contains(&days) {
+        return Err(ApiError::BadRequest("days должен быть от 1 до 120".into()));
+    }
+    let city = match q.city.as_deref() {
+        Some(slug) => Some(find_city(&s.pool, slug).await?),
+        None => None,
+    };
+    let now = an::now_hour();
+    // Past hours keep being refined for a while after they happen; compare only settled ones.
+    let settled = an::shift(&now, -2);
+    let pairs = db::forecast_pairs(
+        &s.pool,
+        city.as_ref().map(|c| c.id),
+        &an::shift(&now, -days * 24),
+        &settled,
+    )
+    .await?;
+    Ok(Json(json!({
+        "city": city.map(|c| c.slug),
+        "days": days,
+        "leads": an::forecast_accuracy(&pairs, &db::FORECAST_LEADS),
+    })))
 }

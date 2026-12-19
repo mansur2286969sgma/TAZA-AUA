@@ -259,3 +259,88 @@ async fn collector_order_starts_with_cities_without_data() {
     );
     assert_eq!(&order[16..], ["almaty", "astana"]);
 }
+
+#[tokio::test]
+async fn accuracy_compares_old_forecasts_with_observations() {
+    let pool = db::connect("sqlite::memory:").await.unwrap();
+    let now = now_hour();
+    // A forecast issued 30 h ago for 6 h ahead (target: 24 h ago)…
+    let issued = shift(&now, -30);
+    let target = shift(&issued, 6);
+    let forecast = HourRow {
+        ts: target.clone(),
+        pm2_5: Some(50.0),
+        us_aqi: Some(140.0),
+        ..Default::default()
+    };
+    db::record_forecasts(&pool, 4, &issued, std::slice::from_ref(&forecast))
+        .await
+        .unwrap();
+    // …and what actually happened at that hour.
+    let actual = HourRow {
+        ts: target,
+        pm2_5: Some(40.0),
+        us_aqi: Some(120.0),
+        ..Default::default()
+    };
+    db::upsert_hours(&pool, 4, &[actual]).await.unwrap();
+
+    let app = router(AppState {
+        pool,
+        advisor: Arc::new(Advisor::new(None, 5).unwrap()),
+        tz_offset: 5,
+        bot_username: None,
+    });
+    let (status, body) = call(app.clone(), "GET", "/api/accuracy?city=karaganda", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let lead6 = &body["leads"][0];
+    assert_eq!(lead6["leadHours"], 6);
+    assert_eq!(lead6["samples"], 1);
+    assert_eq!(lead6["maeAqi"], 20.0);
+    assert_eq!(lead6["maePm25"], 10.0);
+    assert_eq!(lead6["biasAqi"], 20.0);
+    assert_eq!(
+        lead6["categoryHit"], 1.0,
+        "both 'unhealthy for sensitive groups'"
+    );
+    assert_eq!(body["leads"][1]["samples"], 0);
+
+    let (status, _) = call(app.clone(), "GET", "/api/accuracy?days=0", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(app, "GET", "/api/accuracy?city=atlantis", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn record_forecasts_keeps_the_first_snapshot_per_hour() {
+    let pool = db::connect("sqlite::memory:").await.unwrap();
+    let now = now_hour();
+    let at = |lead: i64, aqi: f64| HourRow {
+        ts: shift(&now, lead),
+        us_aqi: Some(aqi),
+        pm2_5: Some(aqi / 3.0),
+        ..Default::default()
+    };
+    db::record_forecasts(&pool, 1, &now, &[at(6, 100.0), at(24, 110.0), at(5, 1.0)])
+        .await
+        .unwrap();
+    db::record_forecasts(&pool, 1, &now, &[at(6, 999.0)])
+        .await
+        .unwrap();
+    let rows: Vec<(i64, f64)> =
+        sqlx::query_as("SELECT lead_hours, us_aqi FROM forecast_issues ORDER BY lead_hours")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        vec![(6, 100.0), (24, 110.0)],
+        "only tracked leads, first value wins"
+    );
+    assert_eq!(
+        db::prune_forecasts(&pool, &shift(&now, 121 * 24))
+            .await
+            .unwrap(),
+        2
+    );
+}

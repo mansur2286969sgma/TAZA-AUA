@@ -172,6 +172,83 @@ pub async fn upsert_hours(pool: &SqlitePool, city_id: i64, rows: &[HourRow]) -> 
     tx.commit().await
 }
 
+/// Forecast leads (hours ahead) whose accuracy we track.
+pub const FORECAST_LEADS: [i64; 4] = [6, 24, 48, 72];
+const FORECAST_KEEP_DAYS: i64 = 120;
+
+/// Saves what the forecast says for `now + lead` (first forecast issued in an hour wins).
+pub async fn record_forecasts(
+    pool: &SqlitePool,
+    city_id: i64,
+    now: &str,
+    rows: &[HourRow],
+) -> sqlx::Result<()> {
+    let mut tx = pool.begin().await?;
+    for lead in FORECAST_LEADS {
+        let target = crate::analysis::shift(now, lead);
+        let Some(row) = rows.iter().find(|r| r.ts == target) else {
+            continue;
+        };
+        if row.pm2_5.is_none() && row.us_aqi.is_none() {
+            continue;
+        }
+        sqlx::query(
+            "INSERT OR IGNORE INTO forecast_issues (city_id, issued_at, target_ts, lead_hours, pm2_5, us_aqi)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(city_id)
+        .bind(now)
+        .bind(&target)
+        .bind(lead)
+        .bind(row.pm2_5)
+        .bind(row.us_aqi)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+pub async fn prune_forecasts(pool: &SqlitePool, now: &str) -> sqlx::Result<u64> {
+    let cutoff = crate::analysis::shift(now, -FORECAST_KEEP_DAYS * 24);
+    Ok(
+        sqlx::query("DELETE FROM forecast_issues WHERE issued_at < ?")
+            .bind(cutoff)
+            .execute(pool)
+            .await?
+            .rows_affected(),
+    )
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct ForecastPair {
+    pub lead_hours: i64,
+    pub forecast_pm25: Option<f64>,
+    pub forecast_aqi: Option<f64>,
+    pub actual_pm25: Option<f64>,
+    pub actual_aqi: Option<f64>,
+}
+
+/// Forecasts whose target hour is in `[from, settled]`, joined with what was observed.
+pub async fn forecast_pairs(
+    pool: &SqlitePool,
+    city_id: Option<i64>,
+    from: &str,
+    settled: &str,
+) -> sqlx::Result<Vec<ForecastPair>> {
+    sqlx::query_as(
+        "SELECT f.lead_hours, f.pm2_5 AS forecast_pm25, f.us_aqi AS forecast_aqi,
+                h.pm2_5 AS actual_pm25, h.us_aqi AS actual_aqi
+         FROM forecast_issues f
+         JOIN hourly h ON h.city_id = f.city_id AND h.ts = f.target_ts
+         WHERE (?1 IS NULL OR f.city_id = ?1) AND f.target_ts >= ?2 AND f.target_ts <= ?3",
+    )
+    .bind(city_id)
+    .bind(from)
+    .bind(settled)
+    .fetch_all(pool)
+    .await
+}
+
 pub async fn record_run(pool: &SqlitePool, run: &CollectorRun) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO collector_runs (started_at, finished_at, ok_cities, failed_cities, error)

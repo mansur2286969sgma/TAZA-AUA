@@ -211,6 +211,58 @@ pub fn heatmap(hours: &[Hour], tz_offset: i64) -> Vec<HeatmapDay> {
         .collect()
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LeadAccuracy {
+    pub lead_hours: i64,
+    pub samples: usize,
+    /// Mean absolute error of PM2.5, µg/m³.
+    pub mae_pm25: Option<f64>,
+    /// Mean absolute error of US AQI.
+    pub mae_aqi: Option<f64>,
+    /// Average (forecast − actual) of AQI: positive means the forecast overestimates.
+    pub bias_aqi: Option<f64>,
+    /// Share of hours where the forecast hit the same AQI category, 0..1.
+    pub category_hit: Option<f64>,
+}
+
+/// Accuracy per forecast lead time. Leads without samples are still listed (samples = 0).
+pub fn forecast_accuracy(pairs: &[crate::db::ForecastPair], leads: &[i64]) -> Vec<LeadAccuracy> {
+    leads
+        .iter()
+        .map(|&lead| {
+            let mut pm_err = Vec::new();
+            let mut aqi_err = Vec::new();
+            let mut bias = Vec::new();
+            let mut hits = Vec::new();
+            for p in pairs.iter().filter(|p| p.lead_hours == lead) {
+                if let (Some(f), Some(a)) = (p.forecast_pm25, p.actual_pm25) {
+                    pm_err.push((f - a).abs());
+                }
+                let f_aqi = p.forecast_aqi.or(p.forecast_pm25.map(aqi::aqi_from_pm25));
+                let a_aqi = p.actual_aqi.or(p.actual_pm25.map(aqi::aqi_from_pm25));
+                if let (Some(f), Some(a)) = (f_aqi, a_aqi) {
+                    aqi_err.push((f - a).abs());
+                    bias.push(f - a);
+                    hits.push(if Level::from_aqi(f) == Level::from_aqi(a) {
+                        1.0
+                    } else {
+                        0.0
+                    });
+                }
+            }
+            LeadAccuracy {
+                lead_hours: lead,
+                samples: aqi_err.len().max(pm_err.len()),
+                mae_pm25: aqi::mean(pm_err).map(aqi::round1),
+                mae_aqi: aqi::mean(aqi_err).map(aqi::round1),
+                bias_aqi: aqi::mean(bias).map(aqi::round1),
+                category_hit: aqi::mean(hits).map(|v| (v * 100.0).round() / 100.0),
+            }
+        })
+        .collect()
+}
+
 pub fn worst<'a>(hours: &'a [Hour], from: &str, to: &str) -> Option<&'a Hour> {
     hours
         .iter()
@@ -251,6 +303,33 @@ mod tests {
         assert!(grid[0].hours[0].is_none() && grid[0].hours[5].is_some());
         assert_eq!(grid[1].date, "2026-12-19");
         assert!(grid[1].hours[4].is_some() && grid[1].hours[5].is_none());
+    }
+
+    #[test]
+    fn forecast_accuracy_per_lead() {
+        use crate::db::ForecastPair;
+        let pair = |lead, f: f64, a: f64| ForecastPair {
+            lead_hours: lead,
+            forecast_pm25: Some(f / 2.0),
+            forecast_aqi: Some(f),
+            actual_pm25: Some(a / 2.0),
+            actual_aqi: Some(a),
+        };
+        let pairs = vec![
+            pair(6, 100.0, 90.0),
+            pair(6, 80.0, 90.0),
+            pair(24, 160.0, 100.0),
+        ];
+        let acc = forecast_accuracy(&pairs, &[6, 24, 48]);
+        assert_eq!(acc[0].samples, 2);
+        assert_eq!(acc[0].mae_aqi, Some(10.0));
+        assert_eq!(acc[0].mae_pm25, Some(5.0));
+        assert_eq!(acc[0].bias_aqi, Some(0.0));
+        assert_eq!(acc[0].category_hit, Some(1.0), "all 'moderate'");
+        assert_eq!(acc[1].bias_aqi, Some(60.0), "overestimated");
+        assert_eq!(acc[1].category_hit, Some(0.0), "unhealthy vs moderate");
+        assert_eq!(acc[2].samples, 0);
+        assert_eq!(acc[2].mae_aqi, None);
     }
 
     #[test]

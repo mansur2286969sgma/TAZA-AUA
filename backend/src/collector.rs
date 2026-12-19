@@ -35,6 +35,7 @@ pub async fn run_once(pool: &SqlitePool, source: &OpenMeteo) -> anyhow::Result<C
         {
             Ok(rows) => {
                 db::upsert_hours(pool, city.id, &rows).await?;
+                db::record_forecasts(pool, city.id, &now, &rows).await?;
                 tracing::info!(city = %city.slug, rows = rows.len(), past_days, "collected");
                 ok += 1;
             }
@@ -46,6 +47,11 @@ pub async fn run_once(pool: &SqlitePool, source: &OpenMeteo) -> anyhow::Result<C
         }
         // Be polite to the free API.
         tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+
+    let pruned = db::prune_forecasts(pool, &now).await?;
+    if pruned > 0 {
+        tracing::info!(pruned, "old forecast snapshots removed");
     }
 
     let run = CollectorRun {
