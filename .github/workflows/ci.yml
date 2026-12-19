@@ -22,7 +22,7 @@ jobs:
     defaults: { run: { working-directory: frontend } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: npm ci
       - run: npm run lint
@@ -38,7 +38,7 @@ jobs:
       - name: Rust (RustSec advisories)
         working-directory: backend
         run: cargo audit
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - name: npm (production dependencies of the frontend)
         working-directory: frontend
@@ -60,7 +60,7 @@ jobs:
           docker compose -f compose.yml -f compose.e2e.yml config -q
       - name: Build images and start the stack on fake data
         run: docker compose -f compose.yml -f compose.e2e.yml up -d --build --wait
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: e2e/package-lock.json }
       - name: Install Playwright
         working-directory: e2e
