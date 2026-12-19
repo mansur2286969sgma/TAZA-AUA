@@ -1,0 +1,16 @@
+# Full stack on fake data — for end-to-end tests and offline development.
+#   docker compose -f compose.yml -f compose.e2e.yml up -d --build
+services:
+  mock:
+    build: ./tools/mock-open-meteo
+
+  backend:
+    environment:
+      AIR_API_URL: "http://mock:8090/v1/air-quality"
+      WEATHER_API_URL: "http://mock:8090/v1/forecast"
+      AI_BASE_URL: "http://mock:8090/v1"
+      AI_API_KEY: ""
+      AI_MODEL: "mock-model"
+    depends_on:
+      mock:
+        condition: service_healthy
