@@ -16,6 +16,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    std::sync::LazyLock::force(&taza_aua_backend::metrics::STARTED);
     let cfg = Config::from_env();
     let pool = db::connect(&cfg.database_url).await?;
     match &cfg.ai {

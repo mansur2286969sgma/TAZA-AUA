@@ -8,6 +8,7 @@ pub mod db;
 pub mod error;
 pub mod forecast;
 pub mod lang;
+pub mod metrics;
 pub mod openmeteo;
 pub mod telegram;
 pub mod weekly;

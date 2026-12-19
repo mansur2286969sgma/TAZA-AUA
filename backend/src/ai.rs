@@ -15,6 +15,8 @@ use crate::aqi::Level;
 use crate::config::AiConfig;
 use crate::lang::Lang;
 
+/// Prometheus counter: AI requests by outcome.
+const AI_METRIC: &str = "taza_aua_ai_requests_total";
 const SYSTEM_PROMPT: &str = include_str!("../prompts/advisor.md");
 const DIGEST_PROMPT: &str = include_str!("../prompts/digest.md");
 pub const WEEKLY_PROMPT: &str = include_str!("../prompts/weekly.md");
@@ -143,7 +145,8 @@ pub fn clean_answer(raw: &str) -> String {
 }
 
 /// Default AI requests per client per minute (questions and profile switches; cached answers are free).
-pub const DEFAULT_MAX_PER_CLIENT: usize = 6;
+/// Not too low: many people share one address (university networks, mobile carriers' NAT).
+pub const DEFAULT_MAX_PER_CLIENT: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Limited {
@@ -243,6 +246,7 @@ impl Advisor {
         if let Some(key) = &cache_key
             && let Some(hit) = self.cache.lock().await.get(key)
         {
+            crate::metrics::METRICS.inc(AI_METRIC, "cached");
             return hit.clone();
         }
 
@@ -255,6 +259,7 @@ impl Advisor {
                     )
                     .to_owned()
             });
+            crate::metrics::METRICS.inc(AI_METRIC, "rules_ai_off");
             return rules_advice(ctx, profile, note);
         };
         if let Err(limit) = self.take_slot(client).await {
@@ -270,6 +275,7 @@ impl Advisor {
                     "ЖИ-ге сұраныс тым көп — ережелер бойынша жауап берілді.",
                 ),
             };
+            crate::metrics::METRICS.inc(AI_METRIC, "rate_limited");
             return rules_advice(ctx, profile, Some(note.into()));
         }
 
@@ -288,6 +294,7 @@ impl Advisor {
         );
         match llm.complete(SYSTEM_PROMPT, &user).await {
             Ok(text) => {
+                crate::metrics::METRICS.inc(AI_METRIC, "ai");
                 let advice = Advice {
                     text,
                     source: "ai",
@@ -305,6 +312,7 @@ impl Advisor {
                 advice
             }
             Err(e) => {
+                crate::metrics::METRICS.inc(AI_METRIC, "error");
                 tracing::warn!("AI request failed: {e:#}");
                 rules_advice(
                     ctx,
@@ -350,6 +358,7 @@ impl Advisor {
         lang: Lang,
     ) -> Advice {
         if let Some(hit) = self.cache.lock().await.get(&cache_key) {
+            crate::metrics::METRICS.inc(AI_METRIC, "cached");
             return hit.clone();
         }
         let rules = |note: Option<String>| Advice {
@@ -360,9 +369,11 @@ impl Advisor {
             generated_at: chrono::Utc::now().to_rfc3339(),
         };
         let Some(llm) = &self.llm else {
+            crate::metrics::METRICS.inc(AI_METRIC, "rules_ai_off");
             return rules(None);
         };
         if self.take_slot(None).await.is_err() {
+            crate::metrics::METRICS.inc(AI_METRIC, "rate_limited");
             return rules(Some(
                 lang.pick3(
                     "Слишком много запросов к ИИ — сводка по правилам.",
@@ -387,6 +398,7 @@ impl Advisor {
             .await
         {
             Ok(text) => {
+                crate::metrics::METRICS.inc(AI_METRIC, "ai");
                 let advice = Advice {
                     text,
                     source: "ai",
@@ -398,6 +410,7 @@ impl Advisor {
                 advice
             }
             Err(e) => {
+                crate::metrics::METRICS.inc(AI_METRIC, "error");
                 tracing::warn!("AI digest failed: {e:#}");
                 rules(Some(
                     lang.pick3(

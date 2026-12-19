@@ -51,11 +51,13 @@ pub async fn run_once(pool: &SqlitePool, source: &OpenMeteo) -> anyhow::Result<C
                 db::record_forecasts(pool, city.id, &now, &rows).await?;
                 db::mark_collected(pool, city.id, &now).await?;
                 tracing::info!(city = %city.slug, rows = rows.len(), past_days, "collected");
+                crate::metrics::METRICS.inc("taza_aua_collector_city_fetches_total", "ok");
                 ok += 1;
             }
             Err(e) => {
                 tracing::warn!(city = %city.slug, "collect failed: {e:#}");
                 last_error = Some(format!("{}: {e:#}", city.slug));
+                crate::metrics::METRICS.inc("taza_aua_collector_city_fetches_total", "failed");
                 failed += 1;
             }
         }
@@ -112,10 +114,11 @@ pub fn spawn(
                     None
                 }
             };
-            if let (Some(notify), Some(r)) = (&collected, &run)
-                && r.ok_cities > 0
-            {
-                notify.notify_one();
+            if run.as_ref().is_some_and(|r| r.ok_cities > 0) {
+                crate::metrics::METRICS.collect_succeeded();
+                if let Some(notify) = &collected {
+                    notify.notify_one();
+                }
             }
             let delay = next_delay_min(run.as_ref(), interval_min);
             if delay < interval_min {

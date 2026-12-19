@@ -803,6 +803,14 @@ impl Bot {
                 now,
             );
             let Some(alert) = decision else { continue };
+            crate::metrics::METRICS.inc(
+                "taza_aua_telegram_alerts_total",
+                if alert == Alert::Smog {
+                    "smog"
+                } else {
+                    "recovered"
+                },
+            );
 
             let text = match (alert, lang) {
                 (Alert::Smog, Lang::Kk) => format!(
@@ -903,13 +911,18 @@ impl Bot {
     }
 
     async fn deliver(&self, tg: &TelegramClient, chat_id: i64, text: &str) {
+        let metric = "taza_aua_telegram_messages_total";
         match tg.send(chat_id, text).await {
-            Ok(()) => {}
+            Ok(()) => crate::metrics::METRICS.inc(metric, "sent"),
             Err(TgError::Gone(reason)) => {
+                crate::metrics::METRICS.inc(metric, "chat_gone");
                 tracing::info!(chat_id, "chat gone ({reason}) — removing its subscriptions");
                 self.forget_chat(chat_id).await;
             }
-            Err(e) => tracing::warn!(chat_id, "send failed: {e}"),
+            Err(e) => {
+                crate::metrics::METRICS.inc(metric, "error");
+                tracing::warn!(chat_id, "send failed: {e}");
+            }
         }
     }
 }

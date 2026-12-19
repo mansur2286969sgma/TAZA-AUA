@@ -526,3 +526,49 @@ async fn weekly_report_compares_two_weeks() {
         "{body}"
     );
 }
+
+#[tokio::test]
+async fn prometheus_metrics() {
+    let svc = app().await;
+    let _ = call(svc.clone(), "GET", "/api/cities/karaganda", None).await;
+    let _ = call(svc.clone(), "GET", "/api/cities/almaty", None).await;
+    let response = svc
+        .oneshot(
+            Request::builder()
+                .uri("/api/metrics")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        response.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/plain")
+    );
+    let text = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(text.contains("taza_aua_build_info{version=\""), "{text}");
+    assert!(
+        text.contains("taza_aua_city_aqi{city=\"karaganda\"}"),
+        "{text}"
+    );
+    assert!(text.contains("taza_aua_stored_hours 96"), "{text}");
+    // One series per route template, not per city URL.
+    assert!(
+        text.contains("route=\"/api/cities/{slug}\",method=\"GET\",status=\"2xx\""),
+        "{text}"
+    );
+    assert!(!text.contains("route=\"/api/cities/karaganda\""));
+    let (_, status) = call(app().await, "GET", "/api/status", None).await;
+    assert!(status["uptimeSeconds"].is_number() && status["version"].is_string());
+}

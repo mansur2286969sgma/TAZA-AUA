@@ -40,6 +40,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/accuracy", get(accuracy))
         .route("/api/openapi.json", get(openapi))
         .route("/api/docs", get(docs))
+        .route("/api/metrics", get(metrics_endpoint))
+        .route_layer(axum::middleware::from_fn(crate::metrics::track))
         .with_state(state)
 }
 
@@ -47,6 +49,8 @@ async fn status(State(s): State<AppState>) -> ApiResult<Json<Value>> {
     let latest = db::latest_observation(&s.pool, &an::now_hour()).await?;
     let age = latest.as_deref().and_then(an::age_minutes);
     Ok(Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "uptimeSeconds": crate::metrics::STARTED.elapsed().as_secs(),
         "freshness": {
             "latestObservation": latest,
             "ageMinutes": age,
@@ -719,5 +723,51 @@ async fn weekly_report(
     };
     Ok(Json(
         json!({ "city": city.slug, "report": report, "summary": text }),
+    ))
+}
+
+/// Prometheus metrics. Not exposed through the website proxy — scrape the backend directly.
+async fn metrics_endpoint(State(s): State<AppState>) -> ApiResult<impl IntoResponse> {
+    use std::fmt::Write;
+    let now = an::now_hour();
+    let mut extra = String::new();
+    let latest = db::latest_observation(&s.pool, &now).await?;
+    if let Some(age) = latest.as_deref().and_then(an::age_minutes) {
+        let _ = writeln!(
+            extra,
+            "# HELP taza_aua_data_age_minutes Age of the newest observed hour."
+        );
+        let _ = writeln!(extra, "# TYPE taza_aua_data_age_minutes gauge");
+        let _ = writeln!(extra, "taza_aua_data_age_minutes {age}");
+    }
+    let _ = writeln!(extra, "# TYPE taza_aua_stored_hours gauge");
+    let _ = writeln!(
+        extra,
+        "taza_aua_stored_hours {}",
+        db::total_hours(&s.pool).await?
+    );
+    let subs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tg_subscriptions")
+        .fetch_one(&s.pool)
+        .await?;
+    let _ = writeln!(extra, "# TYPE taza_aua_telegram_subscriptions gauge");
+    let _ = writeln!(extra, "taza_aua_telegram_subscriptions {subs}");
+    let _ = writeln!(extra, "# HELP taza_aua_city_aqi Current US AQI per city.");
+    let _ = writeln!(extra, "# TYPE taza_aua_city_aqi gauge");
+    for card in city_cards(&s.pool, &now).await? {
+        if let Some(cur) = card.current {
+            let _ = writeln!(
+                extra,
+                "taza_aua_city_aqi{{city=\"{}\"}} {}",
+                crate::metrics::label(&card.city.slug),
+                cur.aqi
+            );
+        }
+    }
+    Ok((
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        crate::metrics::METRICS.render(&extra),
     ))
 }
