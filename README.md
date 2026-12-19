@@ -2,8 +2,10 @@
 
 > **English:** Taza Aua (“clean air” in Kazakh) is an air-quality service for 18 cities of Kazakhstan. It shows the
 > US AQI, PM2.5 and other pollutants, a 7-day history and a 4-day forecast, a day × hour “smog calendar”, a city
-> ranking and comparison, and measures **how accurate the forecast actually was**. An AI advisor tells people — kids,
-> people with asthma, runners, older adults — when it is safer to go outside, and a **Telegram bot** sends smog alerts.
+> ranking and comparison, and measures **how accurate the forecast actually was** — then learns a per-city correction
+> from the forecast's own past errors, validated walk-forward (no peeking into the future) and shown only when it
+> measurably helps. An AI advisor tells people — kids, people with asthma, runners, older adults — when it is safer to go
+> outside; weekly summaries and smog alerts arrive via a **Telegram bot**. Documented with **OpenAPI 3.1**.
 > Built with **Rust (axum + SQLite)**, **Next.js 16**, **Docker** and any OpenAI-compatible LLM (Gemini / Ollama),
 > covered by unit, API and end-to-end (Playwright) tests in CI. The interface is available in **Russian, Kazakh and English**.
 
@@ -144,7 +146,7 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 ## Тесты
 
 ```bash
-cd backend && cargo test       # 73 теста: AQI, парсинг, ретраи, аналитика, точность прогноза, ИИ и лимиты, бот, API
+cd backend && cargo test       # 73 теста: AQI, аналитика, «умный» прогноз (walk-forward), ИИ и лимиты, бот, API, OpenAPI
 cd frontend && npm test        # форматирование времени, цветов, переводов
 ```
 
@@ -155,7 +157,7 @@ docker compose -f compose.yml -f compose.e2e.yml up -d --build --wait
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
 ```
 
-CI на каждый push: clippy + тесты backend → линтер, тесты и сборка frontend → сборка Docker-образов и 17 e2e-сценариев.
+CI на каждый push: clippy + тесты backend → линтер, тесты и сборка frontend → сборка Docker-образов и 23 e2e-сценария.
 
 ## Честно о данных
 
@@ -164,4 +166,4 @@ CI на каждый push: clippy + тесты backend → линтер, тес�
 сравнивается с её более поздней оценкой того же часа. Советы — общие, не медицинские.
 
 ---
-Версия 0.3.0-alpha · Мансур, North Kazakhstan University
+Версия 0.4.0-alpha · Мансур, North Kazakhstan University
