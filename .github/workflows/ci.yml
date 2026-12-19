@@ -1,5 +1,10 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  schedule:
+    # Weekly run so new advisories in dependencies show up even without commits.
+    - cron: "17 4 * * 1"
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -23,6 +28,24 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-audit }
+      - name: Rust (RustSec advisories)
+        working-directory: backend
+        run: cargo audit
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: npm (production dependencies of the frontend)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+      - name: npm (e2e tooling)
+        working-directory: e2e
+        run: npm audit --audit-level=high
   e2e:
     name: docker + end-to-end
     runs-on: ubuntu-latest

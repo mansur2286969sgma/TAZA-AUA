@@ -1,12 +1,10 @@
 {$DOMAIN} {
 	encode zstd gzip
 
+	# CSP and the other security headers come from the frontend (next.config.ts),
+	# so they are the same locally, in e2e tests and in production. HSTS only makes sense over HTTPS.
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
 
