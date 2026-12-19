@@ -164,7 +164,7 @@ docker compose -f compose.yml -f compose.e2e.yml up -d --build --wait
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
 ```
 
-CI на каждый push: clippy + тесты backend → линтер, тесты и сборка frontend → сборка Docker-образов и 43 e2e-сценария (включая проверку доступности WCAG 2.1 AA на трёх языках).
+CI на каждый push: clippy + тесты backend → линтер, тесты и сборка frontend → сборка Docker-образов и 45 e2e-сценариев (включая доступность WCAG 2.1 AA на трёх языках и отсутствие нарушений CSP). Раз в неделю и на каждый push — аудит зависимостей (`cargo audit`, `npm audit`).
 
 ## Честно о данных
 
@@ -173,4 +173,4 @@ CI на каждый push: clippy + тесты backend → линтер, тес�
 сравнивается с её более поздней оценкой того же часа. Советы — общие, не медицинские.
 
 ---
-Версия 0.4.0-alpha · Мансур, North Kazakhstan University
+Версия 0.5.0-alpha · Мансур, North Kazakhstan University
