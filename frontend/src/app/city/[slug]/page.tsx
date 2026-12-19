@@ -13,6 +13,7 @@ import { ProfileChart } from "@/components/ProfileChart";
 import { StaleBanner } from "@/components/StaleBanner";
 import { TelegramCard } from "@/components/TelegramCard";
 import { TimelineChart } from "@/components/TimelineChart";
+import { WeeklyCard } from "@/components/WeeklyCard";
 import { BackendError, getAccuracy, getCity, getStatus } from "@/lib/api";
 import { changeLabel, dateTimeLabel, fmt, timeLabel } from "@/lib/format";
 import { cityName, regionName, t } from "@/lib/i18n";
@@ -132,6 +133,8 @@ export default async function CityPage({ params }: Props) {
             <p className="mb-3 text-sm text-muted">{c.worstHoursHint}</p>
             <ProfileChart profile={d.hourlyProfile} lang={lang} />
           </section>
+
+          <WeeklyCard key={lang} slug={d.city.slug} lang={lang} />
 
           {accuracy && <ForecastAccuracy data={accuracy} lang={lang} />}
         </div>

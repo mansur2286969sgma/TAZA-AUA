@@ -137,3 +137,21 @@ export interface Advice {
   note?: string;
   generatedAt: string;
 }
+
+export interface WeekStats {
+  from: string;
+  to: string;
+  daysWithData: number;
+  avgAqi: number | null;
+  avgPm25: number | null;
+  daysAboveWho: number;
+  smogHours: number;
+  worstDay: { date: string; avgAqi: number } | null;
+  bestDay: { date: string; avgAqi: number } | null;
+}
+
+export interface WeeklyReport {
+  city: string;
+  report: { thisWeek: WeekStats; previousWeek: WeekStats; pm25ChangePct: number | null };
+  summary: Advice;
+}
