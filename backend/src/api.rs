@@ -37,6 +37,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/ranking", get(ranking))
         .route("/api/digest", get(digest))
         .route("/api/accuracy", get(accuracy))
+        .route("/api/openapi.json", get(openapi))
+        .route("/api/docs", get(docs))
         .with_state(state)
 }
 
@@ -658,4 +660,38 @@ async fn accuracy(
         "correctionUsed": forecast::is_active(&state.factors) && forecast::helps(&state.raw, &state.adjusted),
         "factors": city.is_some().then_some(state.factors),
     })))
+}
+
+const OPENAPI: &str = include_str!("../openapi.json");
+
+/// OpenAPI 3.1 description of this API (version taken from Cargo.toml).
+async fn openapi() -> Json<Value> {
+    let mut spec: Value =
+        serde_json::from_str(OPENAPI).expect("openapi.json is valid JSON (checked by tests)");
+    spec["info"]["version"] = json!(env!("CARGO_PKG_VERSION"));
+    Json(spec)
+}
+
+/// Interactive documentation (Swagger UI). The spec URL is relative, so it works both directly
+/// (`/api/docs`) and through the website proxy (`/api/backend/docs`).
+async fn docs() -> axum::response::Html<&'static str> {
+    axum::response::Html(
+        r##"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taza Aua API</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
+  <style>body{margin:0} .topbar{display:none}</style>
+</head>
+<body>
+  <div id="ui"></div>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    SwaggerUIBundle({ url: "openapi.json", dom_id: "#ui", deepLinking: true, tryItOutEnabled: true });
+  </script>
+</body>
+</html>"##,
+    )
 }

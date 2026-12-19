@@ -1,0 +1,1059 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Taza Aua API",
+    "version": "0.4.0-alpha",
+    "description": "Air quality in 18 cities of Kazakhstan: US AQI, pollutants, history, 4-day forecast, forecast accuracy and AI advice.\n\nData: Open-Meteo Air Quality API (CAMS model estimates, not ground stations). Timestamps are UTC hours `YYYY-MM-DDTHH:MM`; Kazakhstan local time is UTC+5.",
+    "license": {
+      "name": "Data: CC BY 4.0 (Open-Meteo / Copernicus)",
+      "identifier": "CC-BY-4.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/backend",
+      "description": "Through the website (proxy)"
+    },
+    {
+      "url": "http://localhost:8081/api",
+      "description": "Backend directly (local development)"
+    }
+  ],
+  "security": [],
+  "tags": [
+    {
+      "name": "cities",
+      "description": "Current air, history and forecast"
+    },
+    {
+      "name": "analytics",
+      "description": "Ranking, forecast accuracy, export"
+    },
+    {
+      "name": "ai",
+      "description": "AI advice and summaries (OpenAI-compatible LLM or rule-based fallback)"
+    },
+    {
+      "name": "service",
+      "description": "Health and status"
+    }
+  ],
+  "paths": {
+    "/cities": {
+      "get": {
+        "operationId": "listCities",
+        "tags": [
+          "cities"
+        ],
+        "summary": "All cities with the current AQI",
+        "responses": {
+          "200": {
+            "description": "Cities ordered by population",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CityCard"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cities/{slug}": {
+      "get": {
+        "operationId": "getCity",
+        "tags": [
+          "cities"
+        ],
+        "summary": "City detail: 7-day history + forecast, smog calendar, stats, best time window",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "City detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CityDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/cities/{slug}/advice": {
+      "post": {
+        "operationId": "getAdvice",
+        "tags": [
+          "ai"
+        ],
+        "summary": "AI advice for a person profile, optionally answering a question",
+        "description": "Answers without a question are cached for an hour per city, profile and language. Rate limits: global and per visitor (cached answers are free). When AI is off, limited or failing, a rule-based answer is returned with `source: \"rules\"` and a `note`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "profile": {
+                    "type": "string",
+                    "enum": [
+                      "general",
+                      "child",
+                      "sensitive",
+                      "sport",
+                      "elderly"
+                    ],
+                    "default": "general"
+                  },
+                  "question": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "$ref": "#/components/schemas/Lang"
+                  }
+                }
+              },
+              "example": {
+                "profile": "child",
+                "question": "Можно гулять вечером?",
+                "lang": "ru"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Advice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Advice"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/cities/{slug}/export.csv": {
+      "get": {
+        "operationId": "exportCityCsv",
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Hourly data as CSV (past hours only)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 92,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV: ts_utc, local_time, pm2_5, pm10, no2, so2, co, o3, us_aqi, temperature_c, wind_kmh",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/ranking": {
+      "get": {
+        "operationId": "getRanking",
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Cities ranked by average PM2.5",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "default": "7d"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranking, dirtiest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RankingItem"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/accuracy": {
+      "get": {
+        "operationId": "getForecastAccuracy",
+        "tags": [
+          "analytics"
+        ],
+        "summary": "How accurate the forecast was: CAMS vs the Taza Aua correction",
+        "description": "Forecasts saved 6/24/48/72 h ahead are compared with what was later observed. The corrected forecast is evaluated walk-forward: each day the correction is fitted only on data that existed before that day.",
+        "parameters": [
+          {
+            "name": "city",
+            "in": "query",
+            "description": "City slug; omit for all cities",
+            "schema": {
+              "type": "string"
+            },
+            "example": "karaganda"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accuracy per lead time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "days": {
+                      "type": "integer"
+                    },
+                    "leads": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LeadAccuracy"
+                      }
+                    },
+                    "adjusted": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LeadAccuracy"
+                      }
+                    },
+                    "improvement": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Relative change of the weighted AQI error; negative = the correction is better"
+                    },
+                    "correctionUsed": {
+                      "type": "boolean",
+                      "description": "The correction is shown on the site only when it reduces the error by 3% or more"
+                    },
+                    "factors": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "leadHours": {
+                            "type": "integer"
+                          },
+                          "pm25": {
+                            "type": "number"
+                          },
+                          "aqi": {
+                            "type": "number"
+                          },
+                          "samples": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/digest": {
+      "get": {
+        "operationId": "getDigest",
+        "tags": [
+          "ai"
+        ],
+        "summary": "Short AI summary across all cities (cached for an hour)",
+        "parameters": [
+          {
+            "name": "lang",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Lang"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Advice"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "getStatus",
+        "tags": [
+          "service"
+        ],
+        "summary": "Data freshness, last collector run, AI and Telegram status",
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "freshness": {
+                      "type": "object",
+                      "properties": {
+                        "latestObservation": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ageMinutes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "stale": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "lastRun": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "startedAt": {
+                          "type": "string"
+                        },
+                        "finishedAt": {
+                          "type": "string"
+                        },
+                        "okCities": {
+                          "type": "integer"
+                        },
+                        "failedCities": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "storedHours": {
+                      "type": "integer"
+                    },
+                    "ai": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "model": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "telegram": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "username": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "tags": [
+          "service"
+        ],
+        "summary": "Liveness check",
+        "responses": {
+          "200": {
+            "description": "Alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Slug": {
+        "name": "slug",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "astana",
+            "almaty",
+            "shymkent",
+            "karaganda",
+            "temirtau",
+            "petropavlovsk",
+            "pavlodar",
+            "ekibastuz",
+            "oskemen",
+            "semey",
+            "aktobe",
+            "atyrau",
+            "aktau",
+            "oral",
+            "kostanay",
+            "kyzylorda",
+            "taraz",
+            "zhezkazgan"
+          ]
+        },
+        "example": "karaganda"
+      }
+    },
+    "responses": {
+      "NotFound": {
+        "description": "Unknown city",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "BadRequest": {
+        "description": "Invalid parameter",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Lang": {
+        "type": "string",
+        "enum": [
+          "ru",
+          "kk",
+          "en"
+        ],
+        "default": "ru"
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "good",
+              "moderate",
+              "sensitive",
+              "unhealthy",
+              "very_unhealthy",
+              "hazardous"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "example": "#ef4444"
+          }
+        }
+      },
+      "City": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameKk": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "regionEn": {
+            "type": "string"
+          },
+          "regionKk": {
+            "type": "string"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "population": {
+            "type": "integer"
+          }
+        }
+      },
+      "Snapshot": {
+        "type": "object",
+        "description": "One hour of data. Pollutants in µg/m³, temperature in °C, wind in km/h.",
+        "properties": {
+          "ts": {
+            "type": "string",
+            "example": "2026-12-19T15:00"
+          },
+          "aqi": {
+            "type": "number"
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "pm25": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pm10": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "no2": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "so2": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "co": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "o3": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "temperature": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "windSpeed": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "CityCard": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/City"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "current": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Snapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "change24h": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "AQI change vs the same hour yesterday"
+              },
+              "pm25Avg24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "Point": {
+        "type": "object",
+        "properties": {
+          "ts": {
+            "type": "string"
+          },
+          "aqi": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pm25": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "forecast": {
+            "type": "boolean"
+          },
+          "aqiAdjusted": {
+            "type": "number",
+            "description": "Taza Aua corrected forecast; present only on forecast hours when the correction measurably helps"
+          }
+        }
+      },
+      "CityDetail": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "$ref": "#/components/schemas/City"
+          },
+          "now": {
+            "type": "string"
+          },
+          "current": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Snapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change24h": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            }
+          },
+          "hourlyProfile": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "minItems": 24,
+            "maxItems": 24,
+            "description": "Average PM2.5 by local hour of day, last 30 days"
+          },
+          "heatmap": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "bestWindow": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "avgAqi": {
+                "type": "number"
+              },
+              "avgPm25": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "category": {
+                "$ref": "#/components/schemas/Category"
+              }
+            }
+          },
+          "stats": {
+            "type": "object",
+            "properties": {
+              "pm25Avg24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pm25Avg7d": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pm25Avg30d": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "whoDaysExceeded30d": {
+                "type": "integer"
+              },
+              "daysWithData30d": {
+                "type": "integer"
+              },
+              "worst7d": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "next24hAqiMin": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "next24hAqiMax": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "tzOffsetHours": {
+            "type": "integer",
+            "example": 5
+          }
+        }
+      },
+      "RankingItem": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "nameKk": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "regionEn": {
+            "type": "string"
+          },
+          "regionKk": {
+            "type": "string"
+          },
+          "avgPm25": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "avgAqi": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxAqi": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Category"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hours": {
+            "type": "integer"
+          }
+        }
+      },
+      "LeadAccuracy": {
+        "type": "object",
+        "properties": {
+          "leadHours": {
+            "type": "integer",
+            "enum": [
+              6,
+              24,
+              48,
+              72
+            ]
+          },
+          "samples": {
+            "type": "integer"
+          },
+          "maePm25": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Mean absolute error, µg/m³"
+          },
+          "maeAqi": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "biasAqi": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Mean (forecast − actual); positive = overestimates"
+          },
+          "categoryHit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Share of hours in the right AQI category, 0..1"
+          }
+        }
+      },
+      "Advice": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "rules"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "description": "Why a rule-based answer was returned (AI off, rate limit, error)"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "text",
+          "source",
+          "generatedAt"
+        ]
+      }
+    }
+  }
+}
