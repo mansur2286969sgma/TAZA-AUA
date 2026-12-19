@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-import { colorForAqi, dateTimeLabel, dayLabel, fmt, toLocal } from "@/lib/format";
+import { colorForAqi, dateTimeLabel, dayLabel, fmt, textColorForAqi, toLocal } from "@/lib/format";
 import { t, type Lang } from "@/lib/i18n";
 import type { Point } from "@/lib/types";
 
@@ -125,7 +125,7 @@ export function TimelineChart({ series, tz, lang }: { series: Point[]; tz: numbe
           >
             <div className="font-medium text-white">{dateTimeLabel(hp.ts, tz, lang)}</div>
             <div className="mt-0.5">
-              AQI <b style={{ color: colorForAqi(hp.aqi) }}>{fmt(hp.aqi)}</b> · PM2.5 {fmt(hp.pm25, 1, lang)}{" "}
+              AQI <b style={{ color: textColorForAqi(hp.aqi) }}>{fmt(hp.aqi)}</b> · PM2.5 {fmt(hp.pm25, 1, lang)}{" "}
               {dict.units.ugm3}
             </div>
             {hp.aqiAdjusted !== undefined && (

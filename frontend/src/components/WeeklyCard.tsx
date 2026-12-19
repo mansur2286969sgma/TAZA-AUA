@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { colorForAqi, fmt, shortDate } from "@/lib/format";
+import { fmt, shortDate, textColorForAqi } from "@/lib/format";
 import { t, type Lang } from "@/lib/i18n";
 import type { WeeklyReport } from "@/lib/types";
 
@@ -51,7 +51,7 @@ export function WeeklyCard({ slug, lang }: { slug: string; lang: Lang }) {
           <div className="mt-3 grid grid-cols-3 gap-3">
             <div className="rounded-xl bg-white/5 p-3">
               <div className="text-[11px] text-muted">{w.avgAqi}</div>
-              <div className="text-xl font-semibold tabular-nums" style={{ color: colorForAqi(week.avgAqi) }}>
+              <div className="text-xl font-semibold tabular-nums" style={{ color: textColorForAqi(week.avgAqi) }}>
                 {fmt(week.avgAqi, 0, lang)}
               </div>
               <div
@@ -77,11 +77,11 @@ export function WeeklyCard({ slug, lang }: { slug: string; lang: Lang }) {
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
               <span className="text-muted">
                 {w.worst}: <b className="text-white">{shortDate(week.worstDay.date, lang)}</b>{" "}
-                <span style={{ color: colorForAqi(week.worstDay.avgAqi) }}>AQI {week.worstDay.avgAqi}</span>
+                <span style={{ color: textColorForAqi(week.worstDay.avgAqi) }}>AQI {week.worstDay.avgAqi}</span>
               </span>
               <span className="text-muted">
                 {w.best}: <b className="text-white">{shortDate(week.bestDay.date, lang)}</b>{" "}
-                <span style={{ color: colorForAqi(week.bestDay.avgAqi) }}>AQI {week.bestDay.avgAqi}</span>
+                <span style={{ color: textColorForAqi(week.bestDay.avgAqi) }}>AQI {week.bestDay.avgAqi}</span>
               </span>
             </div>
           )}

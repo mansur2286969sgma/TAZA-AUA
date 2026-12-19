@@ -71,8 +71,25 @@ export function colorForAqi(aqi: number | null | undefined): string {
   return (LEVELS.find((l) => rounded <= l.to) ?? LEVELS[LEVELS.length - 1]).color;
 }
 
-/** Text colour that stays readable on top of an AQI colour. */
+/** Text colour on top of an AQI colour (badges, map pins): ≥ 4.5:1 contrast on every level (WCAG AA). */
 export function inkForAqi(aqi: number | null | undefined): string {
+  return colorForAqi(aqi) === "#7f1d1d" ? "#ffffff" : "#0b1220";
+}
+
+// The darker level colours are too dim as *text* on the dark cards; lighter shades of the same hue keep ≥ 4.5:1.
+const TEXT_SHADES: Record<string, string> = {
+  "#ef4444": "#f87171",
+  "#a855f7": "#c084fc",
+  "#7f1d1d": "#fb7185",
+};
+
+/** AQI colour to use for text on dark backgrounds. */
+export function textColorForAqi(aqi: number | null | undefined): string {
   const c = colorForAqi(aqi);
-  return c === "#eab308" || c === "#22c55e" ? "#0b1220" : "#ffffff";
+  return TEXT_SHADES[c] ?? c;
+}
+
+/** Same for a category colour coming from the API. */
+export function textColorFor(color: string | undefined): string | undefined {
+  return color ? (TEXT_SHADES[color] ?? color) : color;
 }

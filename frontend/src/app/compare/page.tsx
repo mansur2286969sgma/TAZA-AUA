@@ -4,7 +4,7 @@ import { AqiBadge } from "@/components/AqiBadge";
 import { COLORS, CompareChart } from "@/components/CompareChart";
 import { ErrorState } from "@/components/ErrorState";
 import { getCities, getCity } from "@/lib/api";
-import { fmt } from "@/lib/format";
+import { fmt, textColorFor } from "@/lib/format";
 import { cityName, t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import type { CityDetail } from "@/lib/types";
@@ -71,6 +71,7 @@ export default async function ComparePage({ searchParams }: Props) {
             <select
               key={key}
               name={key}
+              aria-label={k === 0 ? c.cityA : c.cityB}
               defaultValue={pair[k].city.slug}
               className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-white outline-none focus:border-accent/60"
               style={{ borderLeft: `4px solid ${COLORS[k]}` }}
@@ -99,7 +100,7 @@ export default async function ComparePage({ searchParams }: Props) {
             <AqiBadge aqi={d.current?.aqi} />
             <div>
               <div className="text-xl font-semibold text-white">{names[k]}</div>
-              <div className="text-sm" style={{ color: d.current?.category.color }}>
+              <div className="text-sm" style={{ color: textColorFor(d.current?.category.color) }}>
                 {c.now}: {d.current ? dict.levels[d.current.category.key] : dict.noData}
               </div>
             </div>

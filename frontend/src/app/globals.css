@@ -39,8 +39,9 @@ body {
   border: 1px solid #22304d;
 }
 .leaflet-control-attribution {
-  background: rgba(11, 18, 32, 0.7) !important;
-  color: #8a9bbd !important;
+  /* Opaque, so the text contrast does not depend on the map underneath (WCAG AA). */
+  background: #0b1220 !important;
+  color: #a9b6d0 !important;
 }
 .leaflet-control-attribution a {
   color: #5eead4 !important;

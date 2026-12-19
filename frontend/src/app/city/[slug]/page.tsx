@@ -15,7 +15,7 @@ import { TelegramCard } from "@/components/TelegramCard";
 import { TimelineChart } from "@/components/TimelineChart";
 import { WeeklyCard } from "@/components/WeeklyCard";
 import { BackendError, getAccuracy, getCity, getStatus } from "@/lib/api";
-import { changeLabel, dateTimeLabel, fmt, timeLabel } from "@/lib/format";
+import { changeLabel, dateTimeLabel, fmt, textColorFor, timeLabel } from "@/lib/format";
 import { cityName, regionName, t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
 import type { CityDetail } from "@/lib/types";
@@ -84,7 +84,7 @@ export default async function CityPage({ params }: Props) {
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-semibold tracking-tight text-white sm:text-3xl">{name}</h1>
             <div className="text-sm text-muted">{regionName(d.city, lang)}</div>
-            <div className="mt-3 text-xl font-medium" style={{ color: cur?.category.color }}>
+            <div className="mt-3 text-xl font-medium" style={{ color: textColorFor(cur?.category.color) }}>
               {cur ? dict.levels[cur.category.key] : dict.noData}
             </div>
             <div
@@ -152,7 +152,7 @@ export default async function CityPage({ params }: Props) {
               <div className="mt-1 text-3xl font-semibold text-white">
                 {timeLabel(d.bestWindow.from, tz)}–{timeLabel(d.bestWindow.to, tz)}
               </div>
-              <div className="mt-1 text-sm" style={{ color: d.bestWindow.category.color }}>
+              <div className="mt-1 text-sm" style={{ color: textColorFor(d.bestWindow.category.color) }}>
                 AQI ≈ {d.bestWindow.avgAqi} · {dict.levels[d.bestWindow.category.key]}
               </div>
               <p className="mt-2 text-xs text-muted">{c.bestTimeHint}</p>

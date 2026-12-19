@@ -41,3 +41,23 @@ test("age in minutes from an hourly UTC timestamp", async () => {
   assert.equal(ageMinutes("2026-12-19T12:00", now), 30);
   assert.equal(ageMinutes("2026-12-19T08:00", now), 270);
 });
+
+test("AQI colours meet WCAG AA contrast (4.5:1) for badge digits and coloured text", async () => {
+  const { LEVELS, inkForAqi, textColorForAqi } = await import("../src/lib/format.ts");
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const f = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  for (const level of LEVELS) {
+    const aqi = level.from + 1;
+    assert.ok(contrast(inkForAqi(aqi), level.color) >= 4.5, `badge ${level.key}`);
+    for (const panel of ["#111a2e", "#16213a", "#0b1220"]) {
+      assert.ok(contrast(textColorForAqi(aqi), panel) >= 4.5, `text ${level.key} on ${panel}`);
+    }
+  }
+});

@@ -1,4 +1,4 @@
-import { colorForAqi, fmt, shortDate } from "@/lib/format";
+import { colorForAqi, fmt, shortDate, textColorForAqi } from "@/lib/format";
 import { t, type Lang } from "@/lib/i18n";
 
 import { RichText } from "./RichText";
@@ -44,7 +44,7 @@ export function Heatmap({ days, lang }: { days: { date: string; hours: (number |
                   }}
                 />
               ))}
-              <span className="text-right text-[11px] tabular-nums" style={{ color: colorForAqi(averages[i]) }}>
+              <span className="text-right text-[11px] tabular-nums" style={{ color: textColorForAqi(averages[i]) }}>
                 {fmt(averages[i])}
               </span>
             </div>
