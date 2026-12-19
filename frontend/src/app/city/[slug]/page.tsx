@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Advisor } from "@/components/Advisor";
 import { AqiBadge } from "@/components/AqiBadge";
 import { ErrorState } from "@/components/ErrorState";
+import { Heatmap } from "@/components/Heatmap";
 import { Legend } from "@/components/Legend";
 import { Pollutants } from "@/components/Pollutants";
 import { ProfileChart } from "@/components/ProfileChart";
@@ -99,6 +100,12 @@ export default async function CityPage({ params }: Props) {
               <Pollutants current={cur} />
             </section>
           )}
+
+          <section className="card p-5">
+            <h2 className="text-lg font-semibold text-white">Календарь смога</h2>
+            <p className="mb-3 text-sm text-muted">AQI по часам за последние 30 дней (местное время).</p>
+            <Heatmap days={d.heatmap.slice(-30)} />
+          </section>
 
           <section className="card p-5">
             <h2 className="text-lg font-semibold text-white">Когда воздух хуже всего</h2>

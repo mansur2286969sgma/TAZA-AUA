@@ -58,6 +58,7 @@ export interface CityDetail {
   change24h: number | null;
   series: Point[];
   hourlyProfile: (number | null)[];
+  heatmap: { date: string; hours: (number | null)[] }[];
   bestWindow: Window | null;
   tzOffsetHours: number;
   stats: {
