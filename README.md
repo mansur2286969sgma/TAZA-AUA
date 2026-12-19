@@ -5,7 +5,7 @@
 > ranking and comparison, and measures **how accurate the forecast actually was**. An AI advisor tells people — kids,
 > people with asthma, runners, older adults — when it is safer to go outside, and a **Telegram bot** sends smog alerts.
 > Built with **Rust (axum + SQLite)**, **Next.js 16**, **Docker** and any OpenAI-compatible LLM (Gemini / Ollama),
-> covered by unit, API and end-to-end (Playwright) tests in CI. The interface is available in **Russian and English**.
+> covered by unit, API and end-to-end (Playwright) tests in CI. The interface is available in **Russian, Kazakh and English**.
 
 **Таза ауа** — «чистый воздух» по-казахски. Качество воздуха в 18 городах Казахстана: AQI, PM2.5 и другие
 загрязнители, история, прогноз, ИИ-советы и оповещения о смоге в Telegram.
@@ -33,7 +33,7 @@ Taza Aua собирает их в одном месте и объясняет п
 - 🔔 Telegram-бот: воздух по запросу и оповещения о смоге и об улучшении воздуха
 
 **Удобство**
-- 🌐 Русский и английский интерфейс; 📱 вёрстка для телефона и установка как приложение (PWA)
+- 🌐 Три языка: русский, казахский и английский (включая ответы ИИ); 📱 вёрстка для телефона и установка как приложение (PWA)
 - ⚠️ Предупреждение, если источник данных недоступен и показаны старые значения
 
 ## Как устроено
