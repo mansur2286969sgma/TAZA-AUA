@@ -175,6 +175,34 @@ pub fn who_days_exceeded(hours: &[Hour], tz_offset: i64) -> (usize, usize) {
     (exceeded, full.len())
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatmapDay {
+    /// Local date "YYYY-MM-DD".
+    pub date: String,
+    /// AQI per local hour 0..23, `None` where there is no data.
+    pub hours: Vec<Option<f64>>,
+}
+
+/// Day × hour AQI grid in local time, oldest day first. Partial days are kept.
+pub fn heatmap(hours: &[Hour], tz_offset: i64) -> Vec<HeatmapDay> {
+    use std::collections::BTreeMap;
+    let mut days: BTreeMap<String, Vec<Option<f64>>> = BTreeMap::new();
+    for h in hours {
+        let (Some(date), Some(hour), Some(aqi)) = (
+            local_date(&h.ts, tz_offset),
+            local_hour(&h.ts, tz_offset),
+            aqi_of(h),
+        ) else {
+            continue;
+        };
+        days.entry(date).or_insert_with(|| vec![None; 24])[hour as usize] = Some(aqi.round());
+    }
+    days.into_iter()
+        .map(|(date, hours)| HeatmapDay { date, hours })
+        .collect()
+}
+
 pub fn worst<'a>(hours: &'a [Hour], from: &str, to: &str) -> Option<&'a Hour> {
     hours
         .iter()
@@ -203,6 +231,18 @@ mod tests {
         (0..24)
             .map(|h| hour(&format!("{date}T{h:02}:00"), values(h)))
             .collect()
+    }
+
+    #[test]
+    fn heatmap_groups_by_local_day_and_hour() {
+        let hours = day("2026-12-18", |h| h as f64);
+        let grid = heatmap(&hours, 5);
+        // 00:00–18:00 UTC is 05:00–23:00 local on the 18th, 19:00–23:00 UTC spills into the 19th.
+        assert_eq!(grid.len(), 2);
+        assert_eq!(grid[0].date, "2026-12-18");
+        assert!(grid[0].hours[0].is_none() && grid[0].hours[5].is_some());
+        assert_eq!(grid[1].date, "2026-12-19");
+        assert!(grid[1].hours[4].is_some() && grid[1].hours[5].is_none());
     }
 
     #[test]

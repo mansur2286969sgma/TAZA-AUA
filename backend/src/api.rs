@@ -195,6 +195,7 @@ struct CityDetail {
     change_24h: Option<f64>,
     series: Vec<Point>,
     hourly_profile: Vec<Option<f64>>,
+    heatmap: Vec<an::HeatmapDay>,
     best_window: Option<Window>,
     stats: Stats,
     tz_offset_hours: i64,
@@ -248,6 +249,7 @@ async fn city_detail(
         change_24h: cur.and_then(|c| an::change_24h(&hours, c)),
         series,
         hourly_profile: an::hourly_profile(&past, s.tz_offset),
+        heatmap: an::heatmap(&past, s.tz_offset),
         best_window: an::best_window(&hours, &now, s.tz_offset, 2),
         stats: Stats {
             avg_pm25_24h: an::avg_pm25(&past, &an::shift(&now, -24), &now),

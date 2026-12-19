@@ -93,6 +93,9 @@ async fn city_detail_has_series_forecast_and_window() {
     assert!(series.iter().any(|p| p["forecast"] == true));
     assert!(series.iter().any(|p| p["forecast"] == false));
     assert_eq!(body["hourlyProfile"].as_array().unwrap().len(), 24);
+    let heatmap = body["heatmap"].as_array().unwrap();
+    assert!(heatmap.len() >= 2);
+    assert_eq!(heatmap[0]["hours"].as_array().unwrap().len(), 24);
     assert!(body["bestWindow"]["from"].is_string());
 }
 
