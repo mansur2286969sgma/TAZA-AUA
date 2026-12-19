@@ -36,87 +36,89 @@ export function TimelineChart({ series, tz }: { series: Point[]; tz: number }) {
   const hp = hover !== null ? series[hover] : null;
 
   return (
-    <div className="relative">
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${W} ${H}`}
-        className="w-full select-none"
-        onMouseMove={onMove}
-        onMouseLeave={() => setHover(null)}
-        role="img"
-        aria-label="AQI за неделю и прогноз"
-      >
-        {THRESHOLDS.filter((t) => t < yMax).map((t) => (
-          <g key={t}>
-            <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="#22304d" strokeDasharray="3 4" />
-            <text x={PAD.left - 6} y={y(t) + 4} textAnchor="end" fontSize="10" fill="#8a9bbd">
-              {t}
-            </text>
-          </g>
-        ))}
-        {midnights.map(({ i }) => (
-          <g key={i}>
-            <line x1={x(i)} x2={x(i)} y1={PAD.top} y2={H - PAD.bottom} stroke="#1b2742" />
-            <text x={x(i) + 12 * step} y={H - 10} textAnchor="middle" fontSize="10" fill="#8a9bbd">
-              {dayLabel(series[i].ts, tz)}
-            </text>
-          </g>
-        ))}
-        {series.map((p, i) =>
-          p.aqi === null ? null : (
-            <rect
-              key={p.ts}
-              x={x(i) + 0.15}
-              y={y(p.aqi)}
-              width={Math.max(step - 0.3, 0.5)}
-              height={Math.max(innerH - (y(p.aqi) - PAD.top), 1)}
-              fill={colorForAqi(p.aqi)}
-              opacity={p.forecast ? 0.38 : hover === i ? 1 : 0.85}
-              rx={step > 4 ? 1 : 0}
-            />
-          ),
-        )}
-        {nowIndex > 0 && (
-          <g>
-            <line
-              x1={x(nowIndex)}
-              x2={x(nowIndex)}
-              y1={PAD.top - 4}
-              y2={H - PAD.bottom}
-              stroke="#5eead4"
-              strokeWidth="1.5"
-            />
-            <text x={x(nowIndex) + 5} y={PAD.top + 6} fontSize="10" fill="#5eead4">
-              прогноз →
-            </text>
-          </g>
-        )}
-        {hover !== null && (
-          <line
-            x1={x(hover) + step / 2}
-            x2={x(hover) + step / 2}
-            y1={PAD.top}
-            y2={H - PAD.bottom}
-            stroke="#e2e8f0"
-            strokeOpacity="0.4"
-          />
-        )}
-      </svg>
-      {hp && hover !== null && (
-        <div
-          className="pointer-events-none absolute top-2 rounded-lg border border-line bg-panel px-3 py-2 text-xs shadow-xl"
-          style={{
-            left: `${((x(hover) + step / 2) / W) * 100}%`,
-            transform: hover > series.length * 0.7 ? "translateX(-105%)" : "translateX(8px)",
-          }}
+    <div className="-mx-1 overflow-x-auto px-1">
+      <div className="relative min-w-[640px]">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${W} ${H}`}
+          className="w-full select-none"
+          onMouseMove={onMove}
+          onMouseLeave={() => setHover(null)}
+          role="img"
+          aria-label="AQI за неделю и прогноз"
         >
-          <div className="font-medium text-white">{dateTimeLabel(hp.ts, tz)}</div>
-          <div className="mt-0.5">
-            AQI <b style={{ color: colorForAqi(hp.aqi) }}>{fmt(hp.aqi)}</b> · PM2.5 {fmt(hp.pm25, 1)} мкг/м³
+          {THRESHOLDS.filter((t) => t < yMax).map((t) => (
+            <g key={t}>
+              <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="#22304d" strokeDasharray="3 4" />
+              <text x={PAD.left - 6} y={y(t) + 4} textAnchor="end" fontSize="10" fill="#8a9bbd">
+                {t}
+              </text>
+            </g>
+          ))}
+          {midnights.map(({ i }) => (
+            <g key={i}>
+              <line x1={x(i)} x2={x(i)} y1={PAD.top} y2={H - PAD.bottom} stroke="#1b2742" />
+              <text x={x(i) + 12 * step} y={H - 10} textAnchor="middle" fontSize="10" fill="#8a9bbd">
+                {dayLabel(series[i].ts, tz)}
+              </text>
+            </g>
+          ))}
+          {series.map((p, i) =>
+            p.aqi === null ? null : (
+              <rect
+                key={p.ts}
+                x={x(i) + 0.15}
+                y={y(p.aqi)}
+                width={Math.max(step - 0.3, 0.5)}
+                height={Math.max(innerH - (y(p.aqi) - PAD.top), 1)}
+                fill={colorForAqi(p.aqi)}
+                opacity={p.forecast ? 0.38 : hover === i ? 1 : 0.85}
+                rx={step > 4 ? 1 : 0}
+              />
+            ),
+          )}
+          {nowIndex > 0 && (
+            <g>
+              <line
+                x1={x(nowIndex)}
+                x2={x(nowIndex)}
+                y1={PAD.top - 4}
+                y2={H - PAD.bottom}
+                stroke="#5eead4"
+                strokeWidth="1.5"
+              />
+              <text x={x(nowIndex) + 5} y={PAD.top + 6} fontSize="10" fill="#5eead4">
+                прогноз →
+              </text>
+            </g>
+          )}
+          {hover !== null && (
+            <line
+              x1={x(hover) + step / 2}
+              x2={x(hover) + step / 2}
+              y1={PAD.top}
+              y2={H - PAD.bottom}
+              stroke="#e2e8f0"
+              strokeOpacity="0.4"
+            />
+          )}
+        </svg>
+        {hp && hover !== null && (
+          <div
+            className="pointer-events-none absolute top-2 rounded-lg border border-line bg-panel px-3 py-2 text-xs shadow-xl"
+            style={{
+              left: `${((x(hover) + step / 2) / W) * 100}%`,
+              transform: hover > series.length * 0.7 ? "translateX(-105%)" : "translateX(8px)",
+            }}
+          >
+            <div className="font-medium text-white">{dateTimeLabel(hp.ts, tz)}</div>
+            <div className="mt-0.5">
+              AQI <b style={{ color: colorForAqi(hp.aqi) }}>{fmt(hp.aqi)}</b> · PM2.5 {fmt(hp.pm25, 1)} мкг/м³
+            </div>
+            {hp.forecast && <div className="text-accent">прогноз</div>}
           </div>
-          {hp.forecast && <div className="text-accent">прогноз</div>}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

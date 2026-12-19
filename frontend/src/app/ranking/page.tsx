@@ -59,15 +59,15 @@ export default async function RankingPage({ searchParams }: Props) {
             <Link
               key={item.slug}
               href={`/city/${item.slug}`}
-              className="flex items-center gap-4 px-4 py-3 transition hover:bg-white/[0.03]"
+              className="flex items-center gap-3 px-3 py-3 sm:gap-4 sm:px-4 transition hover:bg-white/[0.03]"
             >
               <span className="w-6 text-right text-sm tabular-nums text-muted">{idx + 1}</span>
               <AqiBadge aqi={item.avgAqi} size="sm" />
-              <div className="w-40 shrink-0">
+              <div className="min-w-0 flex-1 sm:w-40 sm:flex-none">
                 <div className="font-medium text-white">{item.name}</div>
                 <div className="text-xs text-muted">{item.region}</div>
               </div>
-              <div className="relative h-3 flex-1 rounded-full bg-white/5">
+              <div className="relative hidden h-3 flex-1 rounded-full bg-white/5 sm:block">
                 <div
                   className="absolute inset-y-0 left-0 rounded-full"
                   style={{ width: `${width}%`, background: colorForAqi(item.avgAqi) }}
@@ -78,7 +78,7 @@ export default async function RankingPage({ searchParams }: Props) {
                   title="Норма ВОЗ"
                 />
               </div>
-              <div className="w-28 shrink-0 text-right">
+              <div className="w-24 shrink-0 text-right sm:w-28">
                 <div className="font-semibold tabular-nums text-white">{fmt(item.avgPm25, 1)}</div>
                 <div className="text-[11px] text-muted">макс. AQI {fmt(item.maxAqi)}</div>
               </div>

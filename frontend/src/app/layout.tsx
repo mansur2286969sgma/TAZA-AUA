@@ -24,15 +24,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
               <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent/15 text-lg">🌬️</span>
               <span className="leading-tight">
                 <span className="block font-semibold tracking-tight text-white">Taza Aua</span>
-                <span className="block text-[11px] text-muted">таза ауа · чистый воздух</span>
+                <span className="hidden text-[11px] text-muted sm:block">таза ауа · чистый воздух</span>
               </span>
             </Link>
-            <nav className="flex gap-1 text-sm">
+            <nav className="flex gap-0.5 text-sm sm:gap-1">
               {NAV.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="rounded-lg px-3 py-1.5 text-slate-300 transition hover:bg-white/5 hover:text-white"
+                  className="whitespace-nowrap rounded-lg px-2 py-1.5 text-slate-300 sm:px-3 transition hover:bg-white/5 hover:text-white"
                 >
                   {item.label}
                 </Link>

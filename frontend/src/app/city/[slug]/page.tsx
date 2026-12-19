@@ -84,7 +84,7 @@ export default async function CityPage({ params }: Props) {
       </section>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_420px]">
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <section className="card p-5">
             <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
               <h2 className="text-lg font-semibold text-white">AQI: последние 7 дней и прогноз на 4 дня</h2>
@@ -109,7 +109,7 @@ export default async function CityPage({ params }: Props) {
           </section>
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Advisor slug={d.city.slug} cityName={d.city.name} />
 
           {d.bestWindow && (
