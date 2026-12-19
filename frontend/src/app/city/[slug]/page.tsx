@@ -9,6 +9,7 @@ import { Heatmap } from "@/components/Heatmap";
 import { Legend } from "@/components/Legend";
 import { Pollutants } from "@/components/Pollutants";
 import { ProfileChart } from "@/components/ProfileChart";
+import { StaleBanner } from "@/components/StaleBanner";
 import { TimelineChart } from "@/components/TimelineChart";
 import { BackendError, getCity } from "@/lib/api";
 import { changeLabel, dateTimeLabel, fmt, timeLabel } from "@/lib/format";
@@ -65,6 +66,8 @@ export default async function CityPage({ params }: Props) {
           {c.csv}
         </a>
       </div>
+
+      <StaleBanner ts={cur?.ts} lang={lang} />
 
       <section className="card grid gap-6 p-6 md:grid-cols-[auto_1fr]">
         <div className="flex items-center gap-6">

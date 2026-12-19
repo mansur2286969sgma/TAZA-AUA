@@ -33,6 +33,13 @@ export function shortDate(date: string, lang: Lang = "ru"): string {
   return lang === "en" ? `${months[m - 1]} ${d}` : `${d} ${months[m - 1]}`;
 }
 
+/** Minutes since an hourly UTC timestamp. */
+export function ageMinutes(ts: string, now: number = Date.now()): number {
+  return Math.round((now - Date.parse(`${ts}:00Z`)) / 60_000);
+}
+
+export const STALE_AFTER_MIN = 180;
+
 export function fmt(value: number | null | undefined, digits = 0, lang: Lang = "ru"): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
   return value.toLocaleString(lang === "en" ? "en-US" : "ru-RU", {

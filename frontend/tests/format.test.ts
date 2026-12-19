@@ -34,3 +34,10 @@ test("English labels", async () => {
   assert.equal(shortDate("2026-12-01", "en"), "Dec 1");
   assert.equal(shortDate("2026-12-01"), "1 дек");
 });
+
+test("age in minutes from an hourly UTC timestamp", async () => {
+  const { ageMinutes } = await import("../src/lib/format.ts");
+  const now = Date.parse("2026-12-19T12:30:00Z");
+  assert.equal(ageMinutes("2026-12-19T12:00", now), 30);
+  assert.equal(ageMinutes("2026-12-19T08:00", now), 270);
+});

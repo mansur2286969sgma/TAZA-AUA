@@ -30,6 +30,8 @@ const ru = {
     notFoundTitle: "Страница не найдена",
     notFound: "Такой страницы нет. Вернитесь на карту.",
   },
+  stale: (hours: number) =>
+    `Данные не обновлялись ${hours} ч — источник может быть временно недоступен. Показаны последние сохранённые значения.`,
   change: {
     none: "нет данных за вчера",
     same: "как вчера",
@@ -180,6 +182,8 @@ const en: Dict = {
     notFoundTitle: "Page not found",
     notFound: "This page does not exist. Go back to the map.",
   },
+  stale: (hours: number) =>
+    `Data has not been updated for ${hours} h — the source may be temporarily unavailable. Showing the last saved values.`,
   change: {
     none: "no data for yesterday",
     same: "same as yesterday",
