@@ -43,3 +43,9 @@ test("unknown city returns 404", async ({ page }) => {
   expect(response?.status()).toBe(404);
   await expect(page.getByText("Страница не найдена")).toBeVisible();
 });
+
+test("Telegram card links to the bot with a deep link for the city", async ({ page }) => {
+  await page.goto("/city/temirtau");
+  const link = page.getByRole("link", { name: "Подписаться в Telegram" });
+  await expect(link).toHaveAttribute("href", "https://t.me/TazaAuaTestBot?start=temirtau");
+});

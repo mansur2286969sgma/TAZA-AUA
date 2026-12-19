@@ -8,11 +8,13 @@ Backend settings:
     AIR_API_URL=http://localhost:8090/v1/air-quality
     WEATHER_API_URL=http://localhost:8090/v1/forecast
     AI_BASE_URL=http://localhost:8090/v1  AI_MODEL=mock-model   (optional)
+    TELEGRAM_API_URL=http://localhost:8090  TELEGRAM_BOT_TOKEN=test (optional, fake Bot API)
 """
 
 import json
 import math
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -106,6 +108,22 @@ def chat(body):
     return {"choices": [{"message": {"role": "assistant", "content": "<think>mock</think>" + text}}]}
 
 
+SENT_MESSAGES = []
+
+
+def telegram(method, body):
+    """Fake Telegram Bot API: no incoming messages, outgoing ones are recorded."""
+    if method == "getMe":
+        return {"ok": True, "result": {"id": 1, "is_bot": True, "username": "TazaAuaTestBot"}}
+    if method == "getUpdates":
+        time.sleep(min(float(body.get("timeout", 0)), 2))  # cheap long polling
+        return {"ok": True, "result": []}
+    if method == "sendMessage":
+        SENT_MESSAGES.append(body)
+        return {"ok": True, "result": {"message_id": len(SENT_MESSAGES)}}
+    return {"ok": False, "error_code": 404, "description": "Not Found"}
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, status, payload):
         body = json.dumps(payload).encode()
@@ -130,10 +148,13 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": True, "reason": "unknown path"})
 
     def do_POST(self):
-        if not self.path.endswith("/chat/completions"):
-            return self._send(404, {"error": "unknown path"})
         length = int(self.headers.get("Content-Length", 0))
-        self._send(200, chat(json.loads(self.rfile.read(length) or b"{}")))
+        body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path.endswith("/chat/completions"):
+            return self._send(200, chat(body))
+        if self.path.startswith("/bot"):
+            return self._send(200, telegram(self.path.rsplit("/", 1)[-1], body))
+        self._send(404, {"error": "unknown path"})
 
     def log_message(self, *args):
         pass
