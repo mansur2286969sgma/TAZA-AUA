@@ -7,7 +7,7 @@ use tokio::sync::Notify;
 
 use sqlx::SqlitePool;
 
-use crate::analysis::now_hour;
+use crate::analysis::{now_hour, parse_ts};
 use crate::db::{self, CollectorRun};
 use crate::openmeteo::OpenMeteo;
 
@@ -15,6 +15,23 @@ use crate::openmeteo::OpenMeteo;
 const BACKFILL_DAYS: u32 = 92;
 const REGULAR_PAST_DAYS: u32 = 2;
 const FORECAST_DAYS: u32 = 4;
+
+/// How many days of history to request for a city.
+/// - little data yet → full backfill;
+/// - normally → 2 days (past hours keep being refined by the model);
+/// - after downtime → as many days as were missed, so history has no holes.
+pub fn past_days_needed(known_hours: i64, last_collected_at: Option<&str>, now: &str) -> u32 {
+    if known_hours < 24 * 14 {
+        return BACKFILL_DAYS;
+    }
+    let missed_hours = match last_collected_at.and_then(parse_ts).zip(parse_ts(now)) {
+        Some((last, now)) => (now - last).num_hours(),
+        // Database from before this field existed: be generous once.
+        None => 7 * 24,
+    };
+    let days = (missed_hours + 23) / 24 + 1;
+    (days.clamp(REGULAR_PAST_DAYS as i64, BACKFILL_DAYS as i64)) as u32
+}
 
 pub async fn run_once(pool: &SqlitePool, source: &OpenMeteo) -> anyhow::Result<CollectorRun> {
     let started_at = chrono::Utc::now().to_rfc3339();
@@ -24,11 +41,7 @@ pub async fn run_once(pool: &SqlitePool, source: &OpenMeteo) -> anyhow::Result<C
 
     for city in &cities {
         let known = db::observed_hours_count(pool, city.id, &now).await?;
-        let past_days = if known < 24 * 14 {
-            BACKFILL_DAYS
-        } else {
-            REGULAR_PAST_DAYS
-        };
+        let past_days = past_days_needed(known, city.last_collected_at.as_deref(), &now);
         match source
             .fetch(city.lat, city.lon, past_days, FORECAST_DAYS)
             .await
@@ -36,6 +49,7 @@ pub async fn run_once(pool: &SqlitePool, source: &OpenMeteo) -> anyhow::Result<C
             Ok(rows) => {
                 db::upsert_hours(pool, city.id, &rows).await?;
                 db::record_forecasts(pool, city.id, &now, &rows).await?;
+                db::mark_collected(pool, city.id, &now).await?;
                 tracing::info!(city = %city.slug, rows = rows.len(), past_days, "collected");
                 ok += 1;
             }
@@ -124,6 +138,41 @@ mod tests {
             failed_cities: 18 - ok,
             error: None,
         }
+    }
+
+    #[test]
+    fn requests_as_much_history_as_was_missed() {
+        let now = "2026-12-19T12:00";
+        assert_eq!(
+            past_days_needed(10, None, now),
+            92,
+            "new city → full backfill"
+        );
+        assert_eq!(
+            past_days_needed(5000, Some("2026-12-19T11:00"), now),
+            2,
+            "normal hourly run"
+        );
+        assert_eq!(
+            past_days_needed(5000, Some("2026-12-17T12:00"), now),
+            3,
+            "2 days down"
+        );
+        assert_eq!(
+            past_days_needed(5000, Some("2026-12-14T08:00"), now),
+            7,
+            "5 days 4 hours down"
+        );
+        assert_eq!(
+            past_days_needed(5000, Some("2026-01-01T00:00"), now),
+            92,
+            "capped by the API limit"
+        );
+        assert_eq!(
+            past_days_needed(5000, None, now),
+            8,
+            "legacy database without the stamp"
+        );
     }
 
     #[test]

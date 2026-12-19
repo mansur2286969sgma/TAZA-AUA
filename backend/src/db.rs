@@ -19,6 +19,8 @@ pub struct City {
     pub lat: f64,
     pub lon: f64,
     pub population: i64,
+    #[serde(skip)]
+    pub last_collected_at: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow, Default)]
@@ -117,6 +119,15 @@ pub async fn hours(
     .bind(to)
     .fetch_all(pool)
     .await
+}
+
+pub async fn mark_collected(pool: &SqlitePool, city_id: i64, now: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE cities SET last_collected_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(city_id)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 pub async fn observed_hours_count(pool: &SqlitePool, city_id: i64, now: &str) -> sqlx::Result<i64> {

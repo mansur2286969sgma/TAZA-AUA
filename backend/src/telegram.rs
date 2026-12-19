@@ -885,6 +885,7 @@ mod tests {
             lat: 0.0,
             lon: 0.0,
             population: 0,
+            last_collected_at: None,
         }
     }
 
