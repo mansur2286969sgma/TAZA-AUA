@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 
 import { LangSwitch } from "@/components/LangSwitch";
@@ -7,14 +7,18 @@ import { getLang } from "@/lib/lang";
 
 import "./globals.css";
 
+export const viewport: Viewport = { themeColor: "#0b1220" };
+
 export async function generateMetadata(): Promise<Metadata> {
   const lang = await getLang();
   return lang === "en"
     ? {
+        metadataBase: new URL(process.env.SITE_URL ?? "http://localhost:3000"),
         title: "Taza Aua — air quality in Kazakhstan",
         description: "Air quality map for Kazakhstan cities: AQI, PM2.5, forecast and an AI advisor.",
       }
     : {
+        metadataBase: new URL(process.env.SITE_URL ?? "http://localhost:3000"),
         title: "Taza Aua — качество воздуха в Казахстане",
         description: "Карта качества воздуха в городах Казахстана: AQI, PM2.5, прогноз и ИИ-советник.",
       };
