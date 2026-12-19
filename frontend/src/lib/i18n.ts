@@ -54,6 +54,12 @@ const ru = {
     more: "Подробнее →",
   },
   digest: { title: "Сводка по Казахстану" },
+  telegram: {
+    title: "Оповещения о смоге",
+    text: (city: string) =>
+      `Бот в Telegram напишет, когда в городе ${city} начнётся смог (AQI 150+), и когда воздух снова станет чище. Порог можно поменять командой /threshold.`,
+    button: "Подписаться в Telegram",
+  },
   ai: { badge: "ИИ", rules: "по правилам" },
   advisor: {
     title: "ИИ-советник",
@@ -206,6 +212,12 @@ const en: Dict = {
     more: "Details →",
   },
   digest: { title: "Kazakhstan summary" },
+  telegram: {
+    title: "Smog alerts",
+    text: (city: string) =>
+      `The Telegram bot will message you when smog starts in ${city} (AQI 150+) and when the air clears up. Change the threshold with /threshold.`,
+    button: "Subscribe in Telegram",
+  },
   ai: { badge: "AI", rules: "rule-based" },
   advisor: {
     title: "AI advisor",

@@ -10,8 +10,9 @@ import { Legend } from "@/components/Legend";
 import { Pollutants } from "@/components/Pollutants";
 import { ProfileChart } from "@/components/ProfileChart";
 import { StaleBanner } from "@/components/StaleBanner";
+import { TelegramCard } from "@/components/TelegramCard";
 import { TimelineChart } from "@/components/TimelineChart";
-import { BackendError, getCity } from "@/lib/api";
+import { BackendError, getCity, getStatus } from "@/lib/api";
 import { changeLabel, dateTimeLabel, fmt, timeLabel } from "@/lib/format";
 import { cityName, regionName, t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
@@ -39,6 +40,8 @@ export default async function CityPage({ params }: Props) {
   const dict = t(lang);
   const c = dict.city;
   let d: CityDetail;
+  // Status is optional decoration (Telegram button) — never fail the page because of it.
+  const statusPromise = getStatus().catch(() => null);
   try {
     d = await getCity(slug);
   } catch (e) {
@@ -46,6 +49,7 @@ export default async function CityPage({ params }: Props) {
     return <ErrorState title={dict.errors.offlineTitle} message={dict.errors.offline} />;
   }
 
+  const bot = (await statusPromise)?.telegram;
   const tz = d.tzOffsetHours;
   const cur = d.current;
   const change = changeLabel(d.change24h, lang);
@@ -128,6 +132,10 @@ export default async function CityPage({ params }: Props) {
 
         <div className="min-w-0 space-y-5">
           <Advisor key={lang} slug={d.city.slug} cityName={name} lang={lang} />
+
+          {bot?.enabled && bot.username && (
+            <TelegramCard username={bot.username} slug={d.city.slug} cityName={name} lang={lang} />
+          )}
 
           {d.bestWindow && (
             <section className="card p-5">

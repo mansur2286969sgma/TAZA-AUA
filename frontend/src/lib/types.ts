@@ -97,6 +97,8 @@ export interface Status {
   } | null;
   storedHours: number;
   ai: { enabled: boolean; model: string | null };
+  telegram: { enabled: boolean; username: string | null };
+  freshness: { latestObservation: string | null; ageMinutes: number | null; stale: boolean };
   source: string;
 }
 
