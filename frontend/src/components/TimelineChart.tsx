@@ -18,7 +18,7 @@ export function TimelineChart({ series, tz, lang }: { series: Point[]; tz: numbe
 
   if (series.length === 0) return <p className="text-sm text-muted">{dict.chart.empty}</p>;
 
-  const maxAqi = Math.max(...series.map((p) => p.aqi ?? 0));
+  const maxAqi = Math.max(...series.map((p) => Math.max(p.aqi ?? 0, p.aqiAdjusted ?? 0)));
   const yMax = Math.max(150, Math.ceil((maxAqi * 1.1) / 50) * 50);
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
@@ -26,6 +26,13 @@ export function TimelineChart({ series, tz, lang }: { series: Point[]; tz: numbe
   const x = (i: number) => PAD.left + i * step;
   const y = (v: number) => PAD.top + innerH - (v / yMax) * innerH;
   const nowIndex = series.findIndex((p) => p.forecast);
+  // Corrected forecast as a line over the CAMS bars, starting from the last observed hour.
+  const adjustedPath = series
+    .map((p, i) => ({ i, v: p.forecast ? p.aqiAdjusted : i === nowIndex - 1 ? p.aqi : undefined }))
+    .filter((p): p is { i: number; v: number } => typeof p.v === "number")
+    .map((p, k) => `${k ? "L" : "M"}${(x(p.i) + step / 2).toFixed(1)},${y(p.v).toFixed(1)}`)
+    .join(" ");
+  const hasAdjusted = series.some((p) => p.aqiAdjusted !== undefined);
   const midnights = series.map((p, i) => ({ i, d: toLocal(p.ts, tz) })).filter(({ d }) => d.getUTCHours() === 0);
 
   function onMove(e: React.MouseEvent<SVGSVGElement>) {
@@ -79,6 +86,9 @@ export function TimelineChart({ series, tz, lang }: { series: Point[]; tz: numbe
               />
             ),
           )}
+          {hasAdjusted && (
+            <path d={adjustedPath} fill="none" stroke="#f8fafc" strokeWidth="2" strokeDasharray="4 3" opacity="0.9" />
+          )}
           {nowIndex > 0 && (
             <g>
               <line
@@ -118,10 +128,23 @@ export function TimelineChart({ series, tz, lang }: { series: Point[]; tz: numbe
               AQI <b style={{ color: colorForAqi(hp.aqi) }}>{fmt(hp.aqi)}</b> · PM2.5 {fmt(hp.pm25, 1, lang)}{" "}
               {dict.units.ugm3}
             </div>
+            {hp.aqiAdjusted !== undefined && (
+              <div className="text-slate-100">
+                {dict.chart.adjustedValue}: AQI <b>{fmt(hp.aqiAdjusted)}</b>
+              </div>
+            )}
             {hp.forecast && <div className="text-accent">{dict.chart.forecast}</div>}
           </div>
         )}
       </div>
+      {hasAdjusted && (
+        <div className="mt-2 flex items-center gap-2 text-[11px] text-muted">
+          <svg width="22" height="6" aria-hidden>
+            <line x1="0" y1="3" x2="22" y2="3" stroke="#f8fafc" strokeWidth="2" strokeDasharray="4 3" />
+          </svg>
+          {dict.chart.adjustedLine}
+        </div>
+      )}
     </div>
   );
 }

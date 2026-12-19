@@ -42,6 +42,8 @@ export interface Point {
   aqi: number | null;
   pm25: number | null;
   forecast: boolean;
+  /** Taza Aua correction of the CAMS forecast (only when it measurably helps). */
+  aqiAdjusted?: number;
 }
 
 export interface Window {
@@ -100,6 +102,11 @@ export interface Accuracy {
   city: string | null;
   days: number;
   leads: LeadAccuracy[];
+  /** Same metrics for the corrected forecast, evaluated walk-forward. */
+  adjusted: LeadAccuracy[];
+  /** Relative change of the weighted AQI error (negative = correction is better). */
+  improvement: number | null;
+  correctionUsed: boolean;
 }
 
 export interface Status {

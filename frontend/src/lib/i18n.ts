@@ -73,6 +73,15 @@ const ru = {
     ],
     over: "завышает",
     under: "занижает",
+    raw: "CAMS",
+    smart: "С поправкой",
+    better: (pct: number) => [
+      `Поправка Taza Aua снижает ошибку прогноза на `,
+      `${pct}%`,
+      `. Она каждый день подбирается только по прошлым данным и проверяется на следующих — без подглядывания в будущее.`,
+    ],
+    notBetter:
+      "Поправка Taza Aua пока не улучшает прогноз для этого города, поэтому показан исходный прогноз CAMS. Она проверяется заново каждый день.",
   },
   telegram: {
     title: "Оповещения о смоге",
@@ -123,6 +132,8 @@ const ru = {
   },
   chart: {
     forecastArrow: "прогноз →",
+    adjustedLine: "прогноз с поправкой Taza Aua",
+    adjustedValue: "с поправкой",
     forecast: "прогноз",
     empty: "Нет данных для графика.",
     whoLine: "норма ВОЗ (сутки) 15 мкг/м³",
@@ -251,6 +262,15 @@ const en: Dict = {
     ],
     over: "too high",
     under: "too low",
+    raw: "CAMS",
+    smart: "Corrected",
+    better: (pct: number) => [
+      `The Taza Aua correction reduces the forecast error by `,
+      `${pct}%`,
+      `. It is refitted every day on past data only and tested on the days after — no peeking into the future.`,
+    ],
+    notBetter:
+      "The Taza Aua correction does not improve the forecast for this city yet, so the raw CAMS forecast is shown. It is re-checked every day.",
   },
   telegram: {
     title: "Smog alerts",
@@ -305,6 +325,8 @@ const en: Dict = {
   },
   chart: {
     forecastArrow: "forecast →",
+    adjustedLine: "forecast with Taza Aua correction",
+    adjustedValue: "corrected",
     forecast: "forecast",
     empty: "No data for the chart.",
     whoLine: "WHO daily limit 15 µg/m³",
