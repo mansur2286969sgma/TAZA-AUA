@@ -206,3 +206,54 @@ async fn english_digest_and_advice() {
     let (_, body) = call(app().await, "GET", "/api/ranking?period=24h", None).await;
     assert_eq!(body["items"][0]["regionEn"], "Karaganda Region");
 }
+
+#[tokio::test]
+async fn status_reports_fresh_data() {
+    let (status, body) = call(app().await, "GET", "/api/status", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["freshness"]["stale"], false, "{body}");
+    assert!(body["freshness"]["ageMinutes"].as_i64().unwrap() < 60);
+    assert_eq!(body["ai"]["enabled"], false);
+}
+
+#[tokio::test]
+async fn status_is_stale_without_data() {
+    let pool = db::connect("sqlite::memory:").await.unwrap();
+    let app = router(AppState {
+        pool,
+        advisor: Arc::new(Advisor::new(None, 5).unwrap()),
+        tz_offset: 5,
+    });
+    let (_, body) = call(app, "GET", "/api/status", None).await;
+    assert_eq!(body["freshness"]["stale"], true);
+    assert!(body["freshness"]["latestObservation"].is_null());
+}
+
+#[tokio::test]
+async fn collector_order_starts_with_cities_without_data() {
+    let pool = db::connect("sqlite::memory:").await.unwrap();
+    let now = now_hour();
+    let row = |ts: String| HourRow {
+        ts,
+        pm2_5: Some(10.0),
+        ..Default::default()
+    };
+    // Astana (id 1) fresh, Almaty (id 2) old, everything else empty.
+    db::upsert_hours(&pool, 1, &[row(now.clone())])
+        .await
+        .unwrap();
+    db::upsert_hours(&pool, 2, &[row(shift(&now, -48))])
+        .await
+        .unwrap();
+    let order: Vec<String> = db::cities_by_staleness(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.slug)
+        .collect();
+    assert_eq!(order.len(), 18);
+    assert!(
+        !order[..16].contains(&"astana".to_owned()) && !order[..16].contains(&"almaty".to_owned())
+    );
+    assert_eq!(&order[16..], ["almaty", "astana"]);
+}

@@ -42,6 +42,14 @@ pub fn local_time_label(ts: &str, tz_offset: i64) -> String {
         .unwrap_or_else(|| ts.to_owned())
 }
 
+/// Minutes between an hourly timestamp and the current UTC time.
+pub fn age_minutes(ts: &str) -> Option<i64> {
+    parse_ts(ts).map(|t| (Utc::now().naive_utc() - t).num_minutes())
+}
+
+/// Data older than this is shown as stale in the UI.
+pub const STALE_AFTER_MIN: i64 = 180;
+
 pub fn aqi_of(h: &Hour) -> Option<f64> {
     h.us_aqi.or_else(|| h.pm2_5.map(aqi::aqi_from_pm25))
 }

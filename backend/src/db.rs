@@ -81,6 +81,18 @@ pub async fn cities(pool: &SqlitePool) -> sqlx::Result<Vec<City>> {
         .await
 }
 
+/// Cities with no data first, then the ones updated longest ago — so an interrupted
+/// collector run (restart, deploy) never starves the same cities at the end of the list.
+pub async fn cities_by_staleness(pool: &SqlitePool) -> sqlx::Result<Vec<City>> {
+    sqlx::query_as(
+        "SELECT c.* FROM cities c LEFT JOIN hourly h ON h.city_id = c.id
+         GROUP BY c.id
+         ORDER BY MAX(h.ts) IS NOT NULL, MAX(h.ts), c.population DESC",
+    )
+    .fetch_all(pool)
+    .await
+}
+
 pub async fn city_by_slug(pool: &SqlitePool, slug: &str) -> sqlx::Result<Option<City>> {
     sqlx::query_as("SELECT * FROM cities WHERE slug = ?")
         .bind(slug)
@@ -113,6 +125,16 @@ pub async fn observed_hours_count(pool: &SqlitePool, city_id: i64, now: &str) ->
         .bind(now)
         .fetch_one(pool)
         .await
+}
+
+/// Newest past hour that has pollutant data, across all cities.
+pub async fn latest_observation(pool: &SqlitePool, now: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT MAX(ts) FROM hourly WHERE ts <= ? AND (pm2_5 IS NOT NULL OR us_aqi IS NOT NULL)",
+    )
+    .bind(now)
+    .fetch_one(pool)
+    .await
 }
 
 pub async fn total_hours(pool: &SqlitePool) -> sqlx::Result<i64> {

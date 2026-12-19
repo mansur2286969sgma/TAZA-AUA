@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use anyhow::Context;
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -107,31 +107,67 @@ pub struct OpenMeteo {
     client: Client,
     air_url: String,
     weather_url: String,
+    /// First retry delay; doubles on each attempt (1s → 2s → 4s by default).
+    retry_base: Duration,
+}
+
+const ATTEMPTS: u32 = 4;
+
+/// Errors worth retrying: network problems, rate limiting and server-side failures.
+fn is_transient(status: Option<StatusCode>) -> bool {
+    match status {
+        None => true,
+        Some(s) => s == StatusCode::TOO_MANY_REQUESTS || s.is_server_error(),
+    }
 }
 
 impl OpenMeteo {
     pub fn new(air_url: String, weather_url: String) -> anyhow::Result<Self> {
+        Self::with_retry_base(air_url, weather_url, Duration::from_secs(1))
+    }
+
+    pub fn with_retry_base(
+        air_url: String,
+        weather_url: String,
+        retry_base: Duration,
+    ) -> anyhow::Result<Self> {
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(40))
-            .user_agent("taza-aua/0.1 (+https://github.com)")
+            .user_agent(concat!("taza-aua/", env!("CARGO_PKG_VERSION")))
             .build()?;
         Ok(Self {
             client,
             air_url,
             weather_url,
+            retry_base,
         })
     }
 
     async fn get_text(&self, url: &str, query: &[(&str, String)]) -> anyhow::Result<String> {
-        let response = self
-            .client
-            .get(url)
-            .query(query)
-            .send()
-            .await?
-            .error_for_status()?;
-        Ok(response.text().await?)
+        let mut delay = self.retry_base;
+        let mut attempt = 1;
+        loop {
+            let result = async {
+                let response = self.client.get(url).query(query).send().await?;
+                let response = response.error_for_status()?;
+                response.text().await
+            }
+            .await;
+            match result {
+                Ok(text) => return Ok(text),
+                Err(e) if attempt < ATTEMPTS && is_transient(e.status()) => {
+                    tracing::debug!(
+                        attempt,
+                        "transient error from {url}: {e}; retrying in {delay:?}"
+                    );
+                    tokio::time::sleep(delay).await;
+                    delay *= 2;
+                    attempt += 1;
+                }
+                Err(e) => return Err(e).with_context(|| format!("after {attempt} attempt(s)")),
+            }
+        }
     }
 
     pub async fn fetch(
@@ -190,6 +226,67 @@ mod tests {
         assert_eq!(rows[0].temperature, Some(-18.4));
         assert_eq!(rows[1].no2, None);
         assert_eq!(rows[2].wind_speed, None, "weather missing for this hour");
+    }
+
+    async fn flaky_server(
+        fail_times: usize,
+        fail_status: u16,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        let app = axum::Router::new().fallback(move || {
+            let counter = counter.clone();
+            async move {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                if n < fail_times {
+                    (
+                        axum::http::StatusCode::from_u16(fail_status).unwrap(),
+                        String::new(),
+                    )
+                } else {
+                    (axum::http::StatusCode::OK, AIR.to_owned())
+                }
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/air", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (url, hits)
+    }
+
+    #[tokio::test]
+    async fn retries_transient_errors() {
+        let (url, hits) = flaky_server(2, 503).await;
+        let api = OpenMeteo::with_retry_base(url.clone(), url, Duration::from_millis(5)).unwrap();
+        let rows = api.fetch(49.8, 73.1, 1, 1).await.unwrap();
+        assert_eq!(rows.len(), 3);
+        // air: 2 failures + 1 success; weather hits the same server afterwards
+        assert!(hits.load(std::sync::atomic::Ordering::SeqCst) >= 3);
+    }
+
+    #[tokio::test]
+    async fn does_not_retry_client_errors() {
+        let (url, hits) = flaky_server(10, 400).await;
+        let api = OpenMeteo::with_retry_base(
+            url.clone(),
+            "http://127.0.0.1:9/none".into(),
+            Duration::from_millis(5),
+        )
+        .unwrap();
+        let err = api.fetch(49.8, 73.1, 1, 1).await.unwrap_err();
+        assert!(format!("{err:#}").contains("400"), "{err:#}");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn gives_up_after_max_attempts() {
+        let (url, hits) = flaky_server(100, 502).await;
+        let api = OpenMeteo::with_retry_base(url.clone(), url, Duration::from_millis(1)).unwrap();
+        assert!(api.fetch(49.8, 73.1, 1, 1).await.is_err());
+        // air request gives up after ATTEMPTS; weather runs in parallel and also retries
+        assert!(hits.load(std::sync::atomic::Ordering::SeqCst) >= ATTEMPTS as usize);
     }
 
     #[test]

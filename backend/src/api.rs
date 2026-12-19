@@ -37,7 +37,14 @@ pub fn router(state: AppState) -> Router {
 }
 
 async fn status(State(s): State<AppState>) -> ApiResult<Json<Value>> {
+    let latest = db::latest_observation(&s.pool, &an::now_hour()).await?;
+    let age = latest.as_deref().and_then(an::age_minutes);
     Ok(Json(json!({
+        "freshness": {
+            "latestObservation": latest,
+            "ageMinutes": age,
+            "stale": age.is_none_or(|a| a > an::STALE_AFTER_MIN),
+        },
         "lastRun": db::last_run(&s.pool).await?,
         "storedHours": db::total_hours(&s.pool).await?,
         "ai": { "enabled": s.advisor.model().is_some(), "model": s.advisor.model() },
