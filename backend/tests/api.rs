@@ -304,6 +304,7 @@ async fn accuracy_compares_old_forecasts_with_observations() {
         "both 'unhealthy for sensitive groups'"
     );
     assert_eq!(body["leads"][1]["samples"], 0);
+    assert_eq!(body["correctionUsed"], false, "one sample is not evidence");
 
     let (status, _) = call(app.clone(), "GET", "/api/accuracy?days=0", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -342,5 +343,102 @@ async fn record_forecasts_keeps_the_first_snapshot_per_hour() {
             .await
             .unwrap(),
         2
+    );
+}
+
+#[tokio::test]
+async fn smart_forecast_learns_bias_and_adjusts_future_points() {
+    let pool = db::connect("sqlite::memory:").await.unwrap();
+    let now = now_hour();
+    // 10 days in which CAMS underestimated Karaganda by 25% at every lead.
+    for back in 1..=(10 * 24) {
+        let issued = shift(&now, -back - 72);
+        let mut forecasts = Vec::new();
+        for lead in [6, 24, 48, 72] {
+            let target = shift(&issued, lead);
+            // The truth depends only on the target hour (one actual value per hour).
+            let hour: f64 = target[11..13].parse().unwrap();
+            let truth = 100.0 + (hour % 7.0) * 10.0;
+            forecasts.push(HourRow {
+                ts: target.clone(),
+                us_aqi: Some(truth * 0.75),
+                pm2_5: Some(truth * 0.25),
+                ..Default::default()
+            });
+            db::upsert_hours(
+                &pool,
+                4,
+                &[HourRow {
+                    ts: target,
+                    us_aqi: Some(truth),
+                    pm2_5: Some(truth / 3.0),
+                    ..Default::default()
+                }],
+            )
+            .await
+            .unwrap();
+        }
+        db::record_forecasts(&pool, 4, &issued, &forecasts)
+            .await
+            .unwrap();
+    }
+    // Current forecast for the next day.
+    let future: Vec<HourRow> = (1..=24)
+        .map(|i| HourRow {
+            ts: shift(&now, i),
+            us_aqi: Some(80.0),
+            pm2_5: Some(25.0),
+            ..Default::default()
+        })
+        .collect();
+    db::upsert_hours(&pool, 4, &future).await.unwrap();
+
+    let app = router(AppState {
+        pool,
+        advisor: Arc::new(Advisor::new(None, 5).unwrap()),
+        tz_offset: 5,
+        bot_username: None,
+    });
+
+    let (_, body) = call(
+        app.clone(),
+        "GET",
+        "/api/accuracy?city=karaganda&days=7",
+        None,
+    )
+    .await;
+    let raw = body["leads"][1]["maeAqi"].as_f64().unwrap();
+    let adjusted = body["adjusted"][1]["maeAqi"].as_f64().unwrap();
+    assert!(adjusted < raw / 2.0, "24 h: raw {raw}, adjusted {adjusted}");
+    assert_eq!(body["correctionUsed"], true);
+    assert!(body["improvement"].as_f64().unwrap() < -0.5, "{}", body["improvement"]);
+    let f24 = body["factors"][1]["aqi"].as_f64().unwrap();
+    assert!(
+        (1.25..1.34).contains(&f24),
+        "factor ≈ 1/0.75 = 1.33, slightly shrunk: {f24}"
+    );
+
+    let (_, detail) = call(app, "GET", "/api/cities/karaganda", None).await;
+    let next = detail["series"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["forecast"] == true)
+        .unwrap();
+    assert_eq!(next["aqi"], 80.0);
+    let adj = next["aqiAdjusted"].as_f64().unwrap();
+    assert!(
+        adj > 80.0 && adj < 90.0,
+        "1 h ahead: small correction, got {adj}"
+    );
+    let past = detail["series"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["forecast"] == false)
+        .unwrap();
+    assert!(
+        past.get("aqiAdjusted").is_none(),
+        "only forecasts are adjusted"
     );
 }

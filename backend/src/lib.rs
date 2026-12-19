@@ -6,6 +6,7 @@ pub mod collector;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod forecast;
 pub mod lang;
 pub mod openmeteo;
 pub mod telegram;

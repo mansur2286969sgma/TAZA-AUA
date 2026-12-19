@@ -230,8 +230,11 @@ pub async fn prune_forecasts(pool: &SqlitePool, now: &str) -> sqlx::Result<u64> 
     )
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, Default, FromRow)]
 pub struct ForecastPair {
+    pub city_id: i64,
+    pub issued_at: String,
+    pub target_ts: String,
     pub lead_hours: i64,
     pub forecast_pm25: Option<f64>,
     pub forecast_aqi: Option<f64>,
@@ -247,7 +250,7 @@ pub async fn forecast_pairs(
     settled: &str,
 ) -> sqlx::Result<Vec<ForecastPair>> {
     sqlx::query_as(
-        "SELECT f.lead_hours, f.pm2_5 AS forecast_pm25, f.us_aqi AS forecast_aqi,
+        "SELECT f.city_id, f.issued_at, f.target_ts, f.lead_hours, f.pm2_5 AS forecast_pm25, f.us_aqi AS forecast_aqi,
                 h.pm2_5 AS actual_pm25, h.us_aqi AS actual_aqi
          FROM forecast_issues f
          JOIN hourly h ON h.city_id = f.city_id AND h.ts = f.target_ts

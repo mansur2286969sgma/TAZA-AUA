@@ -314,6 +314,7 @@ mod tests {
             forecast_aqi: Some(f),
             actual_pm25: Some(a / 2.0),
             actual_aqi: Some(a),
+            ..Default::default()
         };
         let pairs = vec![
             pair(6, 100.0, 90.0),

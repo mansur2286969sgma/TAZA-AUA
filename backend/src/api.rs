@@ -14,6 +14,7 @@ use crate::analysis::{self as an, Snapshot, Window};
 use crate::aqi::{self, Level};
 use crate::db::{self, City, Hour};
 use crate::error::{ApiError, ApiResult};
+use crate::forecast;
 use crate::lang::Lang;
 
 #[derive(Clone)]
@@ -219,6 +220,9 @@ struct Point {
     aqi: Option<f64>,
     pm25: Option<f64>,
     forecast: bool,
+    /// Taza Aua correction of the CAMS forecast (forecast hours only, when enough history exists).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aqi_adjusted: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -290,14 +294,32 @@ async fn city_detail(
     let week_ago = an::shift(&now, -7 * 24);
 
     let cur = an::current(&hours, &now);
+    let correction = correction_state(&s.pool, Some(city.id), 30, &now).await?;
+    let factors = correction.factors;
+    let correction_active =
+        forecast::is_active(&factors) && forecast::helps(&correction.raw, &correction.adjusted);
+    let now_t = an::parse_ts(&now);
     let series = hours
         .iter()
         .filter(|h| h.ts >= week_ago)
-        .map(|h| Point {
-            ts: h.ts.clone(),
-            aqi: an::aqi_of(h).map(f64::round),
-            pm25: h.pm2_5.map(aqi::round1),
-            forecast: h.ts > now,
+        .map(|h| {
+            let forecast = h.ts > now;
+            let aqi = an::aqi_of(h).map(f64::round);
+            let lead = an::parse_ts(&h.ts)
+                .zip(now_t)
+                .map(|(t, n)| (t - n).num_minutes() as f64 / 60.0);
+            Point {
+                ts: h.ts.clone(),
+                aqi,
+                pm25: h.pm2_5.map(aqi::round1),
+                forecast,
+                aqi_adjusted: match (forecast && correction_active, aqi, lead) {
+                    (true, Some(a), Some(l)) => {
+                        Some((a * forecast::factor_at(&factors, l, |f| f.aqi)).round())
+                    }
+                    _ => None,
+                },
+            }
         })
         .collect();
     let (who_exceeded, who_days) = an::who_days_exceeded(&past, s.tz_offset);
@@ -548,7 +570,50 @@ struct AccuracyQuery {
     days: Option<i64>,
 }
 
-/// How good the forecast was: forecasts made 6/24/48/72 h ahead vs what was later observed.
+struct CorrectionState {
+    raw: Vec<an::LeadAccuracy>,
+    adjusted: Vec<an::LeadAccuracy>,
+    /// Factors the live forecast would use now (fitted on the last 30 days); only for one city.
+    factors: Vec<forecast::LeadFactor>,
+}
+
+/// Raw vs corrected accuracy over the last `days` (walk-forward) plus the current factors.
+async fn correction_state(
+    pool: &SqlitePool,
+    city_id: Option<i64>,
+    days: i64,
+    now: &str,
+) -> sqlx::Result<CorrectionState> {
+    // Past hours keep being refined for a while after they happen; compare only settled ones.
+    let settled = an::shift(now, -2);
+    let from = an::shift(now, -days * 24);
+    // Extra history before the window so the walk-forward model has something to learn from.
+    let history_from = an::shift(&from, -forecast::FIT_DAYS * 24);
+    let all = db::forecast_pairs(pool, city_id, &history_from, &settled).await?;
+    let in_window = |p: &db::ForecastPair| p.target_ts >= from;
+    let raw: Vec<db::ForecastPair> = all.iter().filter(|p| in_window(p)).cloned().collect();
+    let adjusted: Vec<db::ForecastPair> =
+        forecast::walk_forward_corrected(&all, &db::FORECAST_LEADS)
+            .into_iter()
+            .filter(in_window)
+            .collect();
+    let fit_from = an::shift(now, -forecast::FIT_DAYS * 24);
+    let factors = match city_id {
+        Some(_) => forecast::fit(
+            all.iter().filter(|p| p.target_ts >= fit_from),
+            &db::FORECAST_LEADS,
+        ),
+        None => Vec::new(),
+    };
+    Ok(CorrectionState {
+        raw: an::forecast_accuracy(&raw, &db::FORECAST_LEADS),
+        adjusted: an::forecast_accuracy(&adjusted, &db::FORECAST_LEADS),
+        factors,
+    })
+}
+
+/// How good the forecast was: forecasts made 6/24/48/72 h ahead vs what was later observed —
+/// both the raw CAMS forecast and the Taza Aua correction (evaluated walk-forward, no peeking).
 async fn accuracy(
     State(s): State<AppState>,
     Query(q): Query<AccuracyQuery>,
@@ -561,19 +626,15 @@ async fn accuracy(
         Some(slug) => Some(find_city(&s.pool, slug).await?),
         None => None,
     };
-    let now = an::now_hour();
-    // Past hours keep being refined for a while after they happen; compare only settled ones.
-    let settled = an::shift(&now, -2);
-    let pairs = db::forecast_pairs(
-        &s.pool,
-        city.as_ref().map(|c| c.id),
-        &an::shift(&now, -days * 24),
-        &settled,
-    )
-    .await?;
+    let state =
+        correction_state(&s.pool, city.as_ref().map(|c| c.id), days, &an::now_hour()).await?;
     Ok(Json(json!({
-        "city": city.map(|c| c.slug),
+        "city": city.as_ref().map(|c| c.slug.clone()),
         "days": days,
-        "leads": an::forecast_accuracy(&pairs, &db::FORECAST_LEADS),
+        "leads": state.raw,
+        "adjusted": state.adjusted,
+        "improvement": forecast::improvement(&state.raw, &state.adjusted),
+        "correctionUsed": forecast::is_active(&state.factors) && forecast::helps(&state.raw, &state.adjusted),
+        "factors": city.is_some().then_some(state.factors),
     })))
 }
