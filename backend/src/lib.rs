@@ -8,3 +8,4 @@ pub mod db;
 pub mod error;
 pub mod lang;
 pub mod openmeteo;
+pub mod telegram;

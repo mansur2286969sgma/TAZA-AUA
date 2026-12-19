@@ -29,6 +29,7 @@ async fn app() -> axum::Router {
         pool,
         advisor: Arc::new(Advisor::new(None, 5).unwrap()),
         tz_offset: 5,
+        bot_username: None,
     })
 }
 
@@ -223,6 +224,7 @@ async fn status_is_stale_without_data() {
         pool,
         advisor: Arc::new(Advisor::new(None, 5).unwrap()),
         tz_offset: 5,
+        bot_username: None,
     });
     let (_, body) = call(app, "GET", "/api/status", None).await;
     assert_eq!(body["freshness"]["stale"], true);

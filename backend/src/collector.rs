@@ -1,6 +1,9 @@
 //! Background job: pulls fresh data for every city once per interval.
 
+use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::Notify;
 
 use sqlx::SqlitePool;
 
@@ -66,7 +69,13 @@ pub fn next_delay_min(run: Option<&CollectorRun>, interval_min: u64) -> u64 {
     }
 }
 
-pub fn spawn(pool: SqlitePool, source: OpenMeteo, interval_min: u64) {
+/// `collected` is notified after every run that updated at least one city (wakes the alert loop).
+pub fn spawn(
+    pool: SqlitePool,
+    source: OpenMeteo,
+    interval_min: u64,
+    collected: Option<Arc<Notify>>,
+) {
     tokio::spawn(async move {
         loop {
             let run = match run_once(&pool, &source).await {
@@ -83,6 +92,11 @@ pub fn spawn(pool: SqlitePool, source: OpenMeteo, interval_min: u64) {
                     None
                 }
             };
+            if let (Some(notify), Some(r)) = (&collected, &run)
+                && r.ok_cities > 0
+            {
+                notify.notify_one();
+            }
             let delay = next_delay_min(run.as_ref(), interval_min);
             if delay < interval_min {
                 tracing::warn!("no city was updated — retrying in {delay} min");

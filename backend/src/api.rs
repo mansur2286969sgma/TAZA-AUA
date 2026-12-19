@@ -21,6 +21,8 @@ pub struct AppState {
     pub pool: SqlitePool,
     pub advisor: Arc<Advisor>,
     pub tz_offset: i64,
+    /// Telegram bot username (without @) when the bot is enabled.
+    pub bot_username: Option<String>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -48,6 +50,7 @@ async fn status(State(s): State<AppState>) -> ApiResult<Json<Value>> {
         "lastRun": db::last_run(&s.pool).await?,
         "storedHours": db::total_hours(&s.pool).await?,
         "ai": { "enabled": s.advisor.model().is_some(), "model": s.advisor.model() },
+        "telegram": { "enabled": s.bot_username.is_some(), "username": s.bot_username },
         "source": "Open-Meteo Air Quality API (CAMS)",
     })))
 }
@@ -433,7 +436,7 @@ async fn advice(
     ))
 }
 
-fn build_context(city: &City, hours: &[Hour], now: &str, tz: i64, lang: Lang) -> AdviceContext {
+pub fn build_context(city: &City, hours: &[Hour], now: &str, tz: i64, lang: Lang) -> AdviceContext {
     let cur = an::current(hours, now);
     let aqi_now = cur.and_then(an::aqi_of).map(f64::round);
     let window = an::best_window(hours, now, tz, 2);
