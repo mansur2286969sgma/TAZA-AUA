@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 
 import { setLang } from "@/app/actions";
-import { LANGS, type Lang } from "@/lib/i18n";
+import { LANG_LABELS, LANGS, type Lang } from "@/lib/i18n";
 
 export function LangSwitch({ lang }: { lang: Lang }) {
   const router = useRouter();
@@ -29,11 +29,11 @@ export function LangSwitch({ lang }: { lang: Lang }) {
           key={l}
           onClick={() => choose(l)}
           aria-pressed={l === lang}
-          className={`rounded-md px-2 py-1 font-medium uppercase transition ${
+          className={`rounded-md px-2 py-1 font-medium transition ${
             l === lang ? "bg-accent/20 text-white" : "text-muted hover:text-white"
           }`}
         >
-          {l}
+          {LANG_LABELS[l]}
         </button>
       ))}
     </div>

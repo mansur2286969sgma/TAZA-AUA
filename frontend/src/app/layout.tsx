@@ -11,6 +11,12 @@ export const viewport: Viewport = { themeColor: "#0b1220" };
 
 export async function generateMetadata(): Promise<Metadata> {
   const lang = await getLang();
+  if (lang === "kk")
+    return {
+      metadataBase: new URL(process.env.SITE_URL ?? "http://localhost:3000"),
+      title: "Taza Aua — Қазақстандағы ауа сапасы",
+      description: "Қазақстан қалаларындағы ауа сапасының картасы: AQI, PM2.5, болжам және ЖИ-кеңесші.",
+    };
   return lang === "en"
     ? {
         metadataBase: new URL(process.env.SITE_URL ?? "http://localhost:3000"),

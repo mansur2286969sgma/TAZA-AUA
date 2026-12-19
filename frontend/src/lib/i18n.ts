@@ -1,9 +1,11 @@
-export type Lang = "ru" | "en";
-export const LANGS: Lang[] = ["ru", "en"];
+export type Lang = "ru" | "en" | "kk";
+export const LANGS: Lang[] = ["ru", "kk", "en"];
+/** Labels for the language switch. */
+export const LANG_LABELS: Record<Lang, string> = { ru: "RU", kk: "ҚАЗ", en: "EN" };
 export const LANG_COOKIE = "lang";
 
 export function parseLang(value: string | undefined | null): Lang {
-  return value === "en" ? "en" : "ru";
+  return value === "en" || value === "kk" ? value : "ru";
 }
 
 const ru = {
@@ -387,16 +389,208 @@ const en: Dict = {
   weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
 };
 
-const DICTS: Record<Lang, Dict> = { ru, en };
+const kk: Dict = {
+  brandTagline: "Қазақстан қалаларының ауасы",
+  nav: { map: "Карта", ranking: "Рейтинг", compare: "Салыстыру", about: "Жоба туралы" },
+  footer:
+    "Деректер: Open-Meteo Air Quality API (CAMS моделі) · Карта: © OpenStreetMap, © CARTO · Медициналық кеңес емес.",
+  units: { ugm3: "мкг/м³", kmh: "км/сағ" },
+  levels: {
+    good: "Жақсы",
+    moderate: "Орташа",
+    sensitive: "Сезімтал топтарға зиянды",
+    unhealthy: "Зиянды",
+    very_unhealthy: "Өте зиянды",
+    hazardous: "Қауіпті",
+  },
+  noData: "деректер жоқ",
+  errors: {
+    offlineTitle: "Сервермен байланыс жоқ",
+    offline: "Деректер сервері қолжетімсіз. Backend іске қосылған ба?",
+    loadingTitle: "Деректер жиналуда…",
+    loading:
+      "Backend жаңа ғана іске қосылып, 18 қала бойынша 3 айлық тарихты жүктеп жатыр. Бір минуттан кейін бетті жаңартыңыз.",
+    notFoundTitle: "Бет табылмады",
+    notFound: "Мұндай бет жоқ. Картаға оралыңыз.",
+  },
+  stale: (hours: number) =>
+    `Деректер ${hours} сағат бойы жаңартылмады — дереккөз уақытша қолжетімсіз болуы мүмкін. Соңғы сақталған мәндер көрсетілген.`,
+  change: {
+    none: "кешегі деректер жоқ",
+    same: "кешегідей",
+    up: (n: number) => `кешегіден +${n}`,
+    down: (n: number) => `кешегіден ${n}`,
+  },
+  home: {
+    nowInKz: "Қазақстанда қазір",
+    ofCities: (n: number) => `/ ${n} қала`,
+    above100: "AQI 100-ден жоғары",
+    worst: "Ауасы ең ластанған",
+    best: "Ауасы ең таза",
+    updated: "Жаңартылды",
+    hourly: "деректер сағат сайын жаңартылады",
+    search: "Қаланы іздеу…",
+    sortAqi: "AQI бойынша",
+    sortName: "А–Я",
+    open: "ашу",
+    nothing: "Ештеңе табылмады",
+    more: "Толығырақ →",
+  },
+  digest: { title: "Қазақстан бойынша шолу" },
+  accuracy: {
+    title: "Болжам қаншалықты дәл",
+    hint: "6–72 сағат бұрын жасалған болжамдар кейін сол модель көрсеткен мәнмен салыстырылады (30 күн).",
+    lead: (h: number) => `${h} сағ бұрын`,
+    error: "AQI қатесі",
+    hit: "Санаты дөп келді",
+    bias: "Ығысу",
+    samples: "Тексеріс",
+    collecting:
+      "Статистика жиналуда: болжамдар сағат сайын сақталады, алғашқы бағалар сервер 6–8 сағат жұмыс істегеннен кейін шығады.",
+    summary: (err: string, hit: string) => [
+      `Бір тәулікке берілген болжам орташа есеппен `,
+      `±${err} AQI`,
+      ` қателеседі және ауа санатын `,
+      hit,
+      ` жағдайда дөп басады.`,
+    ],
+    over: "асырады",
+    under: "кемітеді",
+    raw: "CAMS",
+    smart: "Түзетілген",
+    better: (pct: number) => [
+      `Taza Aua түзетуі болжам қатесін `,
+      `${pct}%`,
+      ` азайтады. Ол күн сайын тек өткен деректер бойынша таңдалып, келесі күндерде тексеріледі — болашаққа қарамай.`,
+    ],
+    notBetter:
+      "Taza Aua түзетуі бұл қала үшін әзірге болжамды жақсартпайды, сондықтан CAMS бастапқы болжамы көрсетілген. Ол күн сайын қайта тексеріледі.",
+  },
+  telegram: {
+    title: "Түтін туралы хабарламалар",
+    text: (city: string) =>
+      `Telegram-бот ${city} қаласында түтін басталғанда (AQI 150+) және ауа қайта тазарғанда хабар береді. Шекті /threshold командасымен өзгертуге болады. Бот орыс және ағылшын тілдерінде жазады.`,
+    button: "Telegram-да жазылу",
+  },
+  ai: { badge: "ЖИ", rules: "ережелер бойынша" },
+  advisor: {
+    title: "ЖИ-кеңесші",
+    subtitle: (city: string) => `${city} үшін қазіргі ауаны, болжамды және сіздің жағдайыңызды ескеретін кеңестер.`,
+    profiles: {
+      general: "Жалпы",
+      child: "Баламен",
+      sensitive: "Демікпе / жүрек",
+      sport: "Спорт",
+      elderly: "Қарт адам",
+    },
+    question: "Сұрақ",
+    placeholder: "Ауа туралы бірдеңе сұраңыз…",
+    ask: "Сұрау",
+    suggestions: ["Бүгін далада жүгіруге бола ма?", "Пәтерді қашан желдеткен дұрыс?", "Респиратор керек пе?"],
+    disclaimer: "Жалпы ұсыныстар, медициналық кеңес емес. Жағдайыңыз нашарласа, дәрігерге қаралыңыз.",
+    failed: "Кеңес алу мүмкін болмады",
+  },
+  city: {
+    back: "← барлық қалалар",
+    csv: "⬇ 30 күндік CSV жүктеу",
+    temperature: "Температура",
+    wind: "Жел",
+    next24: "Келесі 24 сағ",
+    dataAt: "Деректер уақыты",
+    timeline: "AQI: соңғы 7 күн және 4 күндік болжам",
+    nowInAir: "Қазір ауада не бар",
+    calendar: "Түтін күнтізбесі",
+    calendarHint: "Соңғы 30 күндегі сағаттық AQI (жергілікті уақыт).",
+    worstHours: "Ауа қашан ең нашар",
+    worstHoursHint: "Соңғы 30 күндегі тәулік сағаттары бойынша орташа PM2.5 (жергілікті уақыт).",
+    bestTime: "Серуенге ең қолайлы уақыт",
+    bestTimeHint: "Болжам бойынша алдағы тәуліктегі ең таза 2 сағат (07:00-ден 22:00-ге дейін).",
+    pm24: "PM2.5, 24 сағ",
+    pm7: "PM2.5, 7 күн",
+    pm30: "PM2.5, 30 күн",
+    whoDays: "ДДСҰ нормасынан асқан күндер",
+    of: (a: number, b: number) => `${a} / ${b}`,
+    worstHour: "Аптаның ең нашар сағаты: ",
+    notFound: "Қала табылмады",
+  },
+  chart: {
+    forecastArrow: "болжам →",
+    adjustedLine: "Taza Aua түзеткен болжам",
+    adjustedValue: "түзетілген",
+    forecast: "болжам",
+    empty: "График үшін деректер жоқ.",
+    whoLine: "ДДСҰ нормасы (тәулік) 15 мкг/м³",
+    peak: (peak: string, low: string) => [
+      `Ластану әдетте шамамен `,
+      peak,
+      ` кезінде ең жоғары, ал `,
+      low,
+      ` кезінде ең төмен болады. Жылыту маусымында кешкі шыңға көбіне пеш жағу мен желсіз ауа райы себеп болады.`,
+    ],
+    avg: "орт.",
+    fewData: "Әзірге деректер аз.",
+    heatSummary: (worst: string, worstAqi: string, best: string, bestAqi: string) => [
+      `Ең лас күн — `,
+      worst,
+      ` (орташа AQI ${worstAqi}), ең таза күн — `,
+      best,
+      ` (AQI ${bestAqi}). Мәнін көру үшін ұяшыққа меңзерді апарыңыз.`,
+    ],
+  },
+  pollutants: {
+    pm25: "ұсақ шаң, күйе",
+    pm10: "ірі шаң",
+    no2: "көлік, ЖЭО",
+    so2: "көмір жағу",
+    o3: "озон",
+    co: "иіс газы",
+    ratio: (r: string, who: string) => `ДДСҰ бағдарынан ${r}× (${who})`,
+  },
+  ranking: {
+    title: "PM2.5 бойынша қалалар рейтингі",
+    subtitle: (a: number, b: number) =>
+      `Ұсақ шаңның орташа концентрациясы. ДДСҰ нормасынан (15 мкг/м³) жоғары қалалар: ${a} / ${b}.`,
+    periods: { "24h": "Тәулік", "7d": "Апта", "30d": "Ай" },
+    maxAqi: "макс. AQI",
+    empty: "Бұл кезең үшін әзірге деректер жоқ.",
+    whoNote: "Көгілдір сызық — PM2.5 үшін ДДСҰ-ның 2021 жылғы тәуліктік нормасы.",
+    who: "ДДСҰ нормасы",
+  },
+  compare: {
+    title: "Қалаларды салыстыру",
+    subtitle: "Соңғы 7 күндегі PM2.5 және 4 күндік болжам.",
+    button: "Салыстыру",
+    vs: "қарсы",
+    now: "Қазір",
+    cleaner: (city: string, pct: number) => `Апта бойы ${city} қаласының ауасы орташа есеппен ${pct}% тазарақ болды.`,
+    same: "Апта бойы бұл қалалардағы PM2.5 деңгейі шамамен бірдей болды.",
+    rows: {
+      aqi: "Қазіргі AQI",
+      pm24: "PM2.5, 24 сағ",
+      pm7: "PM2.5, 7 күн",
+      pm30: "PM2.5, 30 күн",
+      who: "ДДСҰ нормасынан асқан күндер (30 к.)",
+      worst: "Аптаның ең нашар AQI",
+    },
+  },
+  months: ["қаң", "ақп", "нау", "сәу", "мам", "мау", "шіл", "там", "қыр", "қаз", "қар", "жел"],
+  weekdays: ["жс", "дс", "сс", "ср", "бс", "жм", "сб"],
+};
+
+const DICTS: Record<Lang, Dict> = { ru, en, kk };
 
 export function t(lang: Lang): Dict {
   return DICTS[lang];
 }
 
 /** City name / region in the selected language. */
-export function cityName(c: { name: string; nameEn: string }, lang: Lang) {
-  return lang === "en" ? c.nameEn : c.name;
+export function cityName(c: { name: string; nameEn: string; nameKk?: string }, lang: Lang) {
+  if (lang === "en") return c.nameEn;
+  if (lang === "kk" && c.nameKk) return c.nameKk;
+  return c.name;
 }
-export function regionName(c: { region: string; regionEn: string }, lang: Lang) {
-  return lang === "en" && c.regionEn ? c.regionEn : c.region;
+export function regionName(c: { region: string; regionEn: string; regionKk?: string }, lang: Lang) {
+  if (lang === "en" && c.regionEn) return c.regionEn;
+  if (lang === "kk" && c.regionKk) return c.regionKk;
+  return c.region;
 }

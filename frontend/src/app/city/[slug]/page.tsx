@@ -29,7 +29,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   try {
     const d = await getCity(slug);
     const name = cityName(d.city, lang);
-    return { title: lang === "en" ? `${name}: air quality — Taza Aua` : `${name}: качество воздуха — Taza Aua` };
+    const suffix = { ru: "качество воздуха", en: "air quality", kk: "ауа сапасы" }[lang];
+    return { title: `${name}: ${suffix} — Taza Aua` };
   } catch {
     return { title: "Taza Aua" };
   }
