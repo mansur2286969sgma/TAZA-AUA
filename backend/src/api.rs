@@ -105,9 +105,10 @@ pub fn digest_rules(rows: &[(String, f64, Option<f64>)], lang: Lang) -> String {
     if rows.is_empty() {
         return format!(
             "• {}",
-            lang.pick(
+            lang.pick3(
                 "Данных пока нет — сборщик ещё загружает информацию.",
-                "No data yet — the collector is still downloading it."
+                "No data yet — the collector is still downloading it.",
+                "Әзірге деректер жоқ — жинағыш ақпаратты жүктеп жатыр."
             )
         );
     }
@@ -138,6 +139,16 @@ pub fn digest_rules(rows: &[(String, f64, Option<f64>)], lang: Lang) -> String {
             format!("The cleanest is {}: AQI {:.0}.", best.0, best.1),
             format!("AQI is above 100 in {} of {} cities.", bad, sorted.len()),
         ],
+        Lang::Kk => vec![
+            format!(
+                "Ауасы ең ластанған қала — {}: AQI {:.0} — «{}».",
+                worst.0,
+                worst.1,
+                level.label_in(lang)
+            ),
+            format!("Ауасы ең таза — {}: AQI {:.0}.", best.0, best.1),
+            format!("AQI 100-ден жоғары қалалар: {} / {}.", bad, sorted.len()),
+        ],
     };
     if let Some(jump) = sorted
         .iter()
@@ -152,6 +163,10 @@ pub fn digest_rules(rows: &[(String, f64, Option<f64>)], lang: Lang) -> String {
             ),
             Lang::En => format!(
                 "The biggest jump in 24 hours: {} (+{change:.0} AQI).",
+                jump.0
+            ),
+            Lang::Kk => format!(
+                "Тәулік ішінде ең қатты нашарлаған — {} (+{change:.0} AQI).",
                 jump.0
             ),
         });
@@ -172,6 +187,8 @@ fn city_name(city: &City, lang: Lang) -> String {
     match lang {
         Lang::Ru => city.name.clone(),
         Lang::En => city.name_en.clone(),
+        Lang::Kk if !city.name_kk.is_empty() => city.name_kk.clone(),
+        Lang::Kk => city.name.clone(),
     }
 }
 
@@ -365,6 +382,8 @@ struct RankingItem {
     name_en: String,
     region: String,
     region_en: String,
+    name_kk: String,
+    region_kk: String,
     avg_pm25: Option<f64>,
     avg_aqi: Option<f64>,
     max_aqi: Option<f64>,
@@ -406,6 +425,8 @@ async fn ranking(
                 name_en: c.name_en,
                 region: c.region,
                 region_en: c.region_en,
+                name_kk: c.name_kk,
+                region_kk: c.region_kk,
             }
         })
         .collect();

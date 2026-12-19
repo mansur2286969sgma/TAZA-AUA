@@ -341,7 +341,7 @@ impl Bot {
     fn report(&self, city: &City, ctx: &AdviceContext, lang: Lang) -> String {
         let (Some(aqi), Some(level)) = (ctx.aqi_now, ctx.level_now) else {
             return match lang {
-                Lang::Ru => format!("Для города {} пока нет данных.", ctx.city),
+                Lang::Ru | Lang::Kk => format!("Для города {} пока нет данных.", ctx.city),
                 Lang::En => format!("No data for {} yet.", ctx.city),
             };
         };
@@ -370,7 +370,9 @@ impl Bot {
         }
         if let (Some(window), Some(w_aqi)) = (&ctx.best_window_local, ctx.best_window_aqi) {
             lines.push(match lang {
-                Lang::Ru => format!("Лучшее время на улицу: {window} (AQI ≈ {w_aqi:.0})"),
+                Lang::Ru | Lang::Kk => {
+                    format!("Лучшее время на улицу: {window} (AQI ≈ {w_aqi:.0})")
+                }
                 Lang::En => format!("Best time to go out: {window} (AQI ≈ {w_aqi:.0})"),
             });
         }
@@ -382,7 +384,7 @@ impl Bot {
 
     fn help(lang: Lang, threshold: i64) -> String {
         match lang {
-            Lang::Ru => format!(
+            Lang::Ru | Lang::Kk => format!(
                 "👋 Это <b>Taza Aua</b> — бот о качестве воздуха в 18 городах Казахстана.\n\n\
                  /now Караганда — воздух сейчас\n\
                  /subscribe Караганда — присылать оповещения о смоге\n\
@@ -407,7 +409,7 @@ impl Bot {
 
     fn city_not_found(lang: Lang, query: &str) -> String {
         match lang {
-            Lang::Ru => format!(
+            Lang::Ru | Lang::Kk => format!(
                 "Не нашёл город «{}». Доступны: Астана, Алматы, Шымкент, Караганда, Темиртау, Петропавловск, Павлодар, Экибастуз, Усть-Каменогорск, Семей, Актобе, Атырау, Актау, Уральск, Костанай, Кызылорда, Тараз, Жезказган.",
                 html_escape(query)
             ),
@@ -452,7 +454,7 @@ impl Bot {
             .any(|c| c.id == city.id);
         if !already && count >= MAX_SUBSCRIPTIONS {
             return Ok(match lang {
-                Lang::Ru => format!(
+                Lang::Ru | Lang::Kk => format!(
                     "Можно подписаться максимум на {MAX_SUBSCRIPTIONS} городов. Отпишитесь от одного: /list"
                 ),
                 Lang::En => format!(
@@ -478,10 +480,10 @@ impl Bot {
                 .await?;
         }
         let head = match (lang, smog_now) {
-            (Lang::Ru, false) => format!(
+            (Lang::Ru | Lang::Kk, false) => format!(
                 "🔔 Подписка на город {name} включена. Пришлю сообщение, когда AQI поднимется до {threshold} и выше, и когда воздух снова станет чище."
             ),
-            (Lang::Ru, true) => format!(
+            (Lang::Ru | Lang::Kk, true) => format!(
                 "🔔 Подписка на город {name} включена. Сейчас AQI уже выше вашего порога ({threshold}) — напишу, когда воздух станет чище."
             ),
             (Lang::En, false) => format!(
@@ -540,7 +542,9 @@ impl Bot {
                 Some(city) => {
                     let report = self.report(city, &self.context(city, lang).await?, lang);
                     let hint = match lang {
-                        Lang::Ru => format!("Оповещения о смоге: /subscribe {}", city.slug),
+                        Lang::Ru | Lang::Kk => {
+                            format!("Оповещения о смоге: /subscribe {}", city.slug)
+                        }
                         Lang::En => format!("Smog alerts: /subscribe {}", city.slug),
                     };
                     format!("{report}\n\n{hint}")
@@ -575,7 +579,7 @@ impl Bot {
                         &city.name
                     };
                     match lang {
-                        Lang::Ru => format!("🔕 Отписал от города {name}."),
+                        Lang::Ru | Lang::Kk => format!("🔕 Отписал от города {name}."),
                         Lang::En => format!("🔕 Unsubscribed from {name}."),
                     }
                 }
@@ -614,7 +618,7 @@ impl Bot {
                         })
                         .collect();
                     match lang {
-                        Lang::Ru => format!(
+                        Lang::Ru | Lang::Kk => format!(
                             "Ваши города (порог AQI {}):\n{}",
                             settings.threshold,
                             names.join("\n")
@@ -639,14 +643,16 @@ impl Bot {
                         .execute(&self.pool)
                         .await?;
                     match lang {
-                        Lang::Ru => format!("Готово: оповещу, когда AQI будет {value} и выше."),
+                        Lang::Ru | Lang::Kk => {
+                            format!("Готово: оповещу, когда AQI будет {value} и выше.")
+                        }
                         Lang::En => {
                             format!("Done: I will alert you when AQI is {value} or higher.")
                         }
                     }
                 }
                 _ => match lang {
-                    Lang::Ru => format!(
+                    Lang::Ru | Lang::Kk => format!(
                         "Укажите число от 51 до 300, например /threshold 100 (умеренно → вредно для чувствительных) или /threshold 150 (вредно). Сейчас: {}.",
                         settings.threshold
                     ),
@@ -724,7 +730,7 @@ impl Bot {
             let Some(alert) = decision else { continue };
 
             let text = match (alert, lang) {
-                (Alert::Smog, Lang::Ru) => format!(
+                (Alert::Smog, Lang::Ru | Lang::Kk) => format!(
                     "⚠️ <b>Смог в городе {}</b>\nAQI поднялся до {aqi:.0} (ваш порог {}).\n\n{}\n\nОтписаться: /unsubscribe {}",
                     ctx.city,
                     row.threshold,
@@ -738,7 +744,7 @@ impl Bot {
                     self.report(city, ctx, lang),
                     city.slug
                 ),
-                (Alert::Recovered, Lang::Ru) => {
+                (Alert::Recovered, Lang::Ru | Lang::Kk) => {
                     format!("✅ В городе {} воздух стал чище: AQI {aqi:.0}.", ctx.city)
                 }
                 (Alert::Recovered, Lang::En) => {
@@ -882,6 +888,8 @@ mod tests {
             name_en: name_en.into(),
             region: String::new(),
             region_en: String::new(),
+            name_kk: String::new(),
+            region_kk: String::new(),
             lat: 0.0,
             lon: 0.0,
             population: 0,

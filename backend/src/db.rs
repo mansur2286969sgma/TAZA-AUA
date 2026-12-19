@@ -16,6 +16,8 @@ pub struct City {
     pub name_en: String,
     pub region: String,
     pub region_en: String,
+    pub name_kk: String,
+    pub region_kk: String,
     pub lat: f64,
     pub lon: f64,
     pub population: i64,

@@ -411,7 +411,11 @@ async fn smart_forecast_learns_bias_and_adjusts_future_points() {
     let adjusted = body["adjusted"][1]["maeAqi"].as_f64().unwrap();
     assert!(adjusted < raw / 2.0, "24 h: raw {raw}, adjusted {adjusted}");
     assert_eq!(body["correctionUsed"], true);
-    assert!(body["improvement"].as_f64().unwrap() < -0.5, "{}", body["improvement"]);
+    assert!(
+        body["improvement"].as_f64().unwrap() < -0.5,
+        "{}",
+        body["improvement"]
+    );
     let f24 = body["factors"][1]["aqi"].as_f64().unwrap();
     assert!(
         (1.25..1.34).contains(&f24),
@@ -441,4 +445,35 @@ async fn smart_forecast_learns_bias_and_adjusts_future_points() {
         past.get("aqiAdjusted").is_none(),
         "only forecasts are adjusted"
     );
+}
+
+#[tokio::test]
+async fn kazakh_digest_advice_and_names() {
+    let (_, body) = call(app().await, "GET", "/api/digest?lang=kk", None).await;
+    assert!(
+        body["text"]
+            .as_str()
+            .unwrap()
+            .contains("Ауасы ең ластанған қала — Қарағанды"),
+        "{body}"
+    );
+    let (_, body) = call(
+        app().await,
+        "POST",
+        "/api/cities/karaganda/advice",
+        Some(r#"{"profile":"sport","lang":"kk"}"#),
+    )
+    .await;
+    assert!(
+        body["text"]
+            .as_str()
+            .unwrap()
+            .contains("Қарағанды қаласында қазір"),
+        "{body}"
+    );
+    let (_, body) = call(app().await, "GET", "/api/cities/karaganda", None).await;
+    assert_eq!(body["city"]["nameKk"], "Қарағанды");
+    assert_eq!(body["city"]["regionKk"], "Қарағанды облысы");
+    let (_, body) = call(app().await, "GET", "/api/ranking?period=24h", None).await;
+    assert_eq!(body["items"][0]["nameKk"], "Қарағанды");
 }

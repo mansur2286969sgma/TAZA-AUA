@@ -245,13 +245,15 @@ impl Advisor {
         };
         if let Err(limit) = self.take_slot(client).await {
             let note = match limit {
-                Limited::Client => ctx.lang.pick(
+                Limited::Client => ctx.lang.pick3(
                     "Слишком много вопросов подряд — подождите минуту. Пока ответ по правилам.",
                     "Too many questions in a row — wait a minute. Rule-based answer for now.",
+                    "Қатарынан тым көп сұрақ — бір минут күтіңіз. Әзірге ережелер бойынша жауап.",
                 ),
-                Limited::Global => ctx.lang.pick(
+                Limited::Global => ctx.lang.pick3(
                     "Слишком много запросов к ИИ — показан ответ по правилам.",
                     "Too many AI requests — showing a rule-based answer.",
+                    "ЖИ-ге сұраныс тым көп — ережелер бойынша жауап берілді.",
                 ),
             };
             return rules_advice(ctx, profile, Some(note.into()));
@@ -259,9 +261,10 @@ impl Advisor {
 
         let question =
             question.unwrap_or("Что мне стоит знать о воздухе сейчас и в ближайшие сутки?");
-        let language = ctx.lang.pick(
+        let language = ctx.lang.pick3(
             "LANGUAGE: русский",
             "LANGUAGE: English — answer ONLY in English, ignore the Russian-language rule above.",
+            "LANGUAGE: қазақ тілі — answer ONLY in Kazakh (Cyrillic script), ignore the Russian-language rule above.",
         );
         let user = format!(
             "{language}\nPROFILE: {}\nDATA (местное время UTC+5, AQI по шкале США, PM в мкг/м³, ветер в км/ч):\n{}\n\nQUESTION: {}",
@@ -299,6 +302,9 @@ impl Advisor {
                         Lang::En => format!(
                             "AI is temporarily unavailable ({e}) — showing a rule-based answer."
                         ),
+                        Lang::Kk => format!(
+                            "ЖИ уақытша қолжетімсіз ({e}) — ережелер бойынша жауап берілді."
+                        ),
                     }),
                 )
             }
@@ -330,9 +336,10 @@ impl Advisor {
         };
         if self.take_slot(None).await.is_err() {
             return rules(Some(
-                lang.pick(
+                lang.pick3(
                     "Слишком много запросов к ИИ — сводка по правилам.",
                     "Too many AI requests — rule-based summary.",
+                    "ЖИ-ге сұраныс тым көп — шолу ережелер бойынша.",
                 )
                 .into(),
             ));
@@ -342,9 +349,10 @@ impl Advisor {
                 DIGEST_PROMPT,
                 &format!(
                     "{}\nDATA:\n{data_json}",
-                    lang.pick(
+                    lang.pick3(
                         "LANGUAGE: русский",
-                        "LANGUAGE: English — write ONLY in English, ignore the Russian-language rule above."
+                        "LANGUAGE: English — write ONLY in English, ignore the Russian-language rule above.",
+                        "LANGUAGE: қазақ тілі — write ONLY in Kazakh (Cyrillic script), ignore the Russian-language rule above."
                     )
                 ),
             )
@@ -364,9 +372,10 @@ impl Advisor {
             Err(e) => {
                 tracing::warn!("AI digest failed: {e:#}");
                 rules(Some(
-                    lang.pick(
+                    lang.pick3(
                         "ИИ временно недоступен — сводка по правилам.",
                         "AI is temporarily unavailable — rule-based summary.",
+                        "ЖИ уақытша қолжетімсіз — шолу ережелер бойынша.",
                     )
                     .into(),
                 ))
@@ -380,19 +389,11 @@ pub fn rules_advice(ctx: &AdviceContext, profile: Profile, note: Option<String>)
     let mut lines: Vec<String> = Vec::new();
     match (ctx.aqi_now, ctx.level_now) {
         (Some(aqi), Some(level)) => {
+            let label = level.label_in(lang);
             lines.push(match lang {
-                Lang::Ru => format!(
-                    "Сейчас в городе {}: AQI {:.0} — «{}».",
-                    ctx.city,
-                    aqi,
-                    level.label()
-                ),
-                Lang::En => format!(
-                    "Right now in {}: AQI {:.0} — “{}”.",
-                    ctx.city,
-                    aqi,
-                    level.label_in(lang)
-                ),
+                Lang::Ru => format!("Сейчас в городе {}: AQI {aqi:.0} — «{label}».", ctx.city),
+                Lang::En => format!("Right now in {}: AQI {aqi:.0} — “{label}”.", ctx.city),
+                Lang::Kk => format!("{} қаласында қазір: AQI {aqi:.0} — «{label}».", ctx.city),
             });
             lines.push(general_line(level, lang).to_owned());
             lines.push(profile_line(profile, level, lang).to_owned());
@@ -402,9 +403,10 @@ pub fn rules_advice(ctx: &AdviceContext, profile: Profile, note: Option<String>)
             ) && ctx.wind_kmh.is_some_and(|w| w < 6.0)
             {
                 lines.push(
-                    lang.pick(
+                    lang.pick3(
                         "Ветра почти нет — смог может держаться несколько часов. Проветривайте коротко.",
                         "There is almost no wind — smog may last for hours. Air out rooms only briefly.",
+                        "Жел жоқтың қасы — түтін бірнеше сағатқа созылуы мүмкін. Бөлмені қысқа уақыт желдетіңіз.",
                     )
                     .into(),
                 );
@@ -413,6 +415,7 @@ pub fn rules_advice(ctx: &AdviceContext, profile: Profile, note: Option<String>)
         _ => lines.push(match lang {
             Lang::Ru => format!("Для города {} пока нет свежих данных.", ctx.city),
             Lang::En => format!("No fresh data for {} yet.", ctx.city),
+            Lang::Kk => format!("{} қаласы бойынша әзірге жаңа деректер жоқ.", ctx.city),
         }),
     }
     if let (Some(window), Some(aqi)) = (&ctx.best_window_local, ctx.best_window_aqi) {
@@ -423,6 +426,9 @@ pub fn rules_advice(ctx: &AdviceContext, profile: Profile, note: Option<String>)
             Lang::En => {
                 format!("Best time to be outside in the next 24 hours: {window} (AQI ≈ {aqi:.0}).")
             }
+            Lang::Kk => format!(
+                "Алдағы тәулікте далаға шығуға ең қолайлы уақыт: {window} (AQI ≈ {aqi:.0})."
+            ),
         });
     }
     Advice {
@@ -440,109 +446,143 @@ pub fn rules_advice(ctx: &AdviceContext, profile: Profile, note: Option<String>)
 
 fn general_line(level: Level, lang: Lang) -> &'static str {
     match level {
-        Level::Good => lang.pick(
+        Level::Good => lang.pick3(
             "Воздух чистый — можно спокойно гулять и проветривать квартиру.",
             "The air is clean — enjoy walks and air out your home.",
+            "Ауа таза — еркін серуендеп, үйді желдетуге болады.",
         ),
-        Level::Moderate => lang.pick(
+        Level::Moderate => lang.pick3(
             "Воздух приемлемый. Большинству людей ограничения не нужны.",
             "Air quality is acceptable. Most people need no restrictions.",
+            "Ауа сапасы қолайлы. Көпшілікке шектеу қажет емес.",
         ),
-        Level::Sensitive => lang.pick(
+        Level::Sensitive => lang.pick3(
             "Детям, пожилым и людям с астмой стоит сократить долгие нагрузки на улице.",
             "Children, older adults and people with asthma should limit long outdoor exertion.",
+            "Балаларға, қарттарға және демікпесі бар адамдарға далада ұзақ күш жұмсауды азайтқан жөн.",
         ),
-        Level::Unhealthy => lang.pick(
+        Level::Unhealthy => lang.pick3(
             "Воздух вредный для всех. Сократите время на улице и не проветривайте надолго.",
             "The air is unhealthy for everyone. Spend less time outside and keep windows closed.",
+            "Ауа барлығына зиянды. Далада аз болыңыз, терезені ұзақ ашпаңыз.",
         ),
-        Level::VeryUnhealthy => lang.pick(
+        Level::VeryUnhealthy => lang.pick3(
             "Очень плохой воздух. Лучше остаться в помещении; на улице — респиратор FFP2/N95.",
             "Very poor air. Stay indoors if you can; wear an FFP2/N95 respirator outside.",
+            "Ауа өте ластанған. Мүмкіндігінше үйде болыңыз; далада FFP2/N95 респираторын киіңіз.",
         ),
-        Level::Hazardous => lang.pick(
+        Level::Hazardous => lang.pick3(
             "Опасный уровень загрязнения. Избегайте выхода на улицу, закройте окна.",
             "Hazardous pollution. Avoid going outside and keep windows shut.",
+            "Ластану деңгейі қауіпті. Далаға шықпаңыз, терезелерді жабық ұстаңыз.",
         ),
     }
 }
 
 fn profile_line(profile: Profile, level: Level, lang: Lang) -> &'static str {
     use Level::*;
-    let (ru, en) = match (profile, level) {
-        (Profile::General, Good) => ("Отличное время для прогулки.", "A great time for a walk."),
+    let (ru, en, kk) = match (profile, level) {
+        (Profile::General, Good) => (
+            "Отличное время для прогулки.",
+            "A great time for a walk.",
+            "Серуендеуге тамаша уақыт.",
+        ),
         (Profile::General, Moderate) => (
             "Прогулки — без ограничений.",
             "Walks are fine without limits.",
+            "Серуендеуге шектеу жоқ.",
         ),
         (Profile::General, Sensitive) => (
             "Короткие прогулки — нормально, долгие нагрузки лучше перенести.",
             "Short walks are fine; postpone long exertion.",
+            "Қысқа серуен — қалыпты, ұзақ күш жұмсауды кейінге қалдырыңыз.",
         ),
-        (Profile::General, _) => ("Выходите только по делу.", "Go out only when necessary."),
+        (Profile::General, _) => (
+            "Выходите только по делу.",
+            "Go out only when necessary.",
+            "Далаға тек қажет болса ғана шығыңыз.",
+        ),
 
         (Profile::Child, Good) => (
             "С ребёнком можно гулять сколько угодно.",
             "Play outside with your child as long as you like.",
+            "Баламен қалағаныңызша серуендей беріңіз.",
         ),
         (Profile::Child, Moderate) => (
             "Прогулка с ребёнком — ок, но без многочасовых активных игр.",
             "A walk with your child is fine, but avoid hours of active play.",
+            "Баламен серуендеуге болады, бірақ сағаттап белсенді ойнамаңыз.",
         ),
         (Profile::Child, Sensitive) => (
             "Сократите прогулку с ребёнком до 30–40 минут и держитесь подальше от дорог.",
             "Keep walks with your child to 30–40 minutes and stay away from busy roads.",
+            "Баламен серуенді 30–40 минутқа дейін қысқартып, үлкен жолдардан алыс болыңыз.",
         ),
         (Profile::Child, Unhealthy) => (
             "Сегодня лучше поиграть дома или в торговом центре.",
             "Better to play at home or in a mall today.",
+            "Бүгін үйде немесе сауда орталығында ойнаған дұрыс.",
         ),
         (Profile::Child, _) => (
             "Ребёнку лучше остаться дома.",
             "Your child should stay indoors.",
+            "Балаға үйде қалған жөн.",
         ),
 
         (Profile::Sensitive, Good) => (
             "Ограничений нет, но, как обычно, держите при себе свои лекарства.",
             "No restrictions, but keep your usual medication with you.",
+            "Шектеу жоқ, бірақ әдеттегідей дәрілеріңізді өзіңізбен алып жүріңіз.",
         ),
         (Profile::Sensitive, Moderate) => (
             "Следите за самочувствием; при кашле или одышке вернитесь в помещение.",
             "Watch how you feel; go back inside if you start coughing or feel short of breath.",
+            "Өзіңізді бақылаңыз; жөтел немесе ентігу басталса, үйге қайтыңыз.",
         ),
         (Profile::Sensitive, _) => (
             "Сведите время на улице к минимуму. При ухудшении самочувствия обратитесь к врачу.",
             "Keep time outdoors to a minimum. See a doctor if you feel worse.",
+            "Далада болуды барынша азайтыңыз. Жағдайыңыз нашарласа, дәрігерге қаралыңыз.",
         ),
 
         (Profile::Sport, Good) => (
             "Идеальные условия для тренировки на улице.",
             "Perfect conditions for an outdoor workout.",
+            "Далада жаттығуға тамаша жағдай.",
         ),
         (Profile::Sport, Moderate) => (
             "Тренироваться можно; интенсивную часть лучше сделать в лучшее окно.",
             "You can train; do the intense part during the best time window.",
+            "Жаттығуға болады; қарқынды бөлігін ең қолайлы уақытта жасаңыз.",
         ),
         (Profile::Sport, Sensitive) => (
             "Замените интенсивную тренировку лёгкой или перенесите её в зал.",
             "Swap the hard workout for an easy one or move it to the gym.",
+            "Қарқынды жаттығуды жеңілімен алмастырыңыз немесе залға көшіріңіз.",
         ),
-        (Profile::Sport, _) => ("Тренировка — только в помещении.", "Train indoors only."),
+        (Profile::Sport, _) => (
+            "Тренировка — только в помещении.",
+            "Train indoors only.",
+            "Жаттығуды тек жабық жерде жасаңыз.",
+        ),
 
         (Profile::Elderly, Good) => (
             "Можно гулять без ограничений.",
             "Walk without restrictions.",
+            "Шектеусіз серуендеуге болады.",
         ),
         (Profile::Elderly, Moderate) => (
             "Прогулка — ок, но без долгих нагрузок.",
             "A walk is fine, but avoid long exertion.",
+            "Серуендеуге болады, бірақ ұзақ күш жұмсамаңыз.",
         ),
         (Profile::Elderly, _) => (
             "Сократите прогулку и избегайте вечерних часов, когда смог сильнее.",
             "Shorten your walk and avoid the evening, when smog is worse.",
+            "Серуенді қысқартып, түтін күшейетін кешкі уақыттан аулақ болыңыз.",
         ),
     };
-    lang.pick(ru, en)
+    lang.pick3(ru, en, kk)
 }
 
 #[cfg(test)]
@@ -598,6 +638,22 @@ mod tests {
             "no Cyrillic: {}",
             a.text
         );
+    }
+
+    #[test]
+    fn rules_in_kazakh() {
+        let mut c = ctx(Some(160.0));
+        c.lang = Lang::Kk;
+        c.city = "Қарағанды".into();
+        let a = rules_advice(&c, Profile::Child, None);
+        assert!(
+            a.text
+                .contains("Қарағанды қаласында қазір: AQI 160 — «Зиянды»"),
+            "{}",
+            a.text
+        );
+        assert!(a.text.contains("Бүгін үйде"), "{}", a.text);
+        assert!(a.text.contains("ең қолайлы уақыт"), "{}", a.text);
     }
 
     #[test]

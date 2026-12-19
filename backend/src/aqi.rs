@@ -46,6 +46,14 @@ impl Level {
     pub fn label_in(self, lang: crate::lang::Lang) -> &'static str {
         match lang {
             crate::lang::Lang::Ru => self.label(),
+            crate::lang::Lang::Kk => match self {
+                Level::Good => "Жақсы",
+                Level::Moderate => "Орташа",
+                Level::Sensitive => "Сезімтал топтарға зиянды",
+                Level::Unhealthy => "Зиянды",
+                Level::VeryUnhealthy => "Өте зиянды",
+                Level::Hazardous => "Қауіпті",
+            },
             crate::lang::Lang::En => match self {
                 Level::Good => "Good",
                 Level::Moderate => "Moderate",
