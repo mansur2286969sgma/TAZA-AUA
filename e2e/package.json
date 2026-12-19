@@ -1,0 +1,12 @@
+{
+  "name": "taza-aua-e2e",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22"
+  }
+}
