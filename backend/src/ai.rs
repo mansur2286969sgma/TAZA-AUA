@@ -15,6 +15,7 @@ use crate::aqi::Level;
 use crate::config::AiConfig;
 
 const SYSTEM_PROMPT: &str = include_str!("../prompts/advisor.md");
+const DIGEST_PROMPT: &str = include_str!("../prompts/digest.md");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -234,6 +235,50 @@ impl Advisor {
                         "ИИ временно недоступен ({e}) — показан ответ по правилам."
                     )),
                 )
+            }
+        }
+    }
+}
+
+impl Advisor {
+    /// Country-wide summary for the home page. Cached per hour by the caller-provided key.
+    pub async fn digest(&self, data_json: &str, rules_text: String, cache_key: String) -> Advice {
+        if let Some(hit) = self.cache.lock().await.get(&cache_key) {
+            return hit.clone();
+        }
+        let rules = |note: Option<String>| Advice {
+            text: rules_text.clone(),
+            source: "rules",
+            model: None,
+            note,
+            generated_at: chrono::Utc::now().to_rfc3339(),
+        };
+        let Some(llm) = &self.llm else {
+            return rules(None);
+        };
+        if !self.take_slot().await {
+            return rules(Some(
+                "Слишком много запросов к ИИ — сводка по правилам.".into(),
+            ));
+        }
+        match llm
+            .complete(DIGEST_PROMPT, &format!("DATA:\n{data_json}"))
+            .await
+        {
+            Ok(text) => {
+                let advice = Advice {
+                    text,
+                    source: "ai",
+                    model: Some(llm.cfg.model.clone()),
+                    note: None,
+                    generated_at: chrono::Utc::now().to_rfc3339(),
+                };
+                self.cache.lock().await.insert(cache_key, advice.clone());
+                advice
+            }
+            Err(e) => {
+                tracing::warn!("AI digest failed: {e:#}");
+                rules(Some("ИИ временно недоступен — сводка по правилам.".into()))
             }
         }
     }

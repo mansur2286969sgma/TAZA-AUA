@@ -151,3 +151,27 @@ async fn exports_past_hours_as_csv() {
     let (status, _, _) = raw(app().await, "/api/cities/karaganda/export.csv?days=500").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn digest_without_ai_uses_rules() {
+    let (status, body) = call(app().await, "GET", "/api/digest", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["source"], "rules");
+    let text = body["text"].as_str().unwrap();
+    assert!(text.contains("Караганда"), "{text}");
+    assert!(text.contains("из 1 городов"), "{text}");
+}
+
+#[test]
+fn digest_rules_mentions_worst_best_and_jump() {
+    let rows = vec![
+        ("Темиртау".to_owned(), 180.0, Some(45.0)),
+        ("Атырау".to_owned(), 40.0, Some(-5.0)),
+        ("Астана".to_owned(), 120.0, None),
+    ];
+    let text = taza_aua_backend::api::digest_rules(&rows);
+    assert!(text.contains("Темиртау: AQI 180"));
+    assert!(text.contains("Атырау: AQI 40"));
+    assert!(text.contains("в 2 из 3 городов"));
+    assert!(text.contains("+45 AQI"));
+}

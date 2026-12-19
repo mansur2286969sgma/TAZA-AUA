@@ -31,6 +31,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/cities/{slug}/advice", post(advice))
         .route("/api/cities/{slug}/export.csv", get(export_csv))
         .route("/api/ranking", get(ranking))
+        .route("/api/digest", get(digest))
         .with_state(state)
 }
 
@@ -60,12 +61,10 @@ struct CityCard {
     avg_pm25_24h: Option<f64>,
 }
 
-async fn list_cities(State(s): State<AppState>) -> ApiResult<Json<Vec<CityCard>>> {
-    let now = an::now_hour();
-    let day_ago = an::shift(&now, -25);
-    let cities = db::cities(&s.pool).await?;
-    let all = db::hours(&s.pool, None, &day_ago, &now).await?;
-    let cards = cities
+async fn city_cards(pool: &SqlitePool, now: &str) -> ApiResult<Vec<CityCard>> {
+    let cities = db::cities(pool).await?;
+    let all = db::hours(pool, None, &an::shift(now, -25), now).await?;
+    Ok(cities
         .into_iter()
         .map(|city| {
             let hours: Vec<Hour> = all
@@ -73,16 +72,85 @@ async fn list_cities(State(s): State<AppState>) -> ApiResult<Json<Vec<CityCard>>
                 .filter(|h| h.city_id == city.id)
                 .cloned()
                 .collect();
-            let cur = an::current(&hours, &now);
+            let cur = an::current(&hours, now);
             CityCard {
                 current: cur.and_then(an::snapshot),
                 change_24h: cur.and_then(|c| an::change_24h(&hours, c)),
-                avg_pm25_24h: an::avg_pm25(&hours, &an::shift(&now, -24), &now),
+                avg_pm25_24h: an::avg_pm25(&hours, &an::shift(now, -24), now),
                 city,
             }
         })
+        .collect())
+}
+
+async fn list_cities(State(s): State<AppState>) -> ApiResult<Json<Vec<CityCard>>> {
+    Ok(Json(city_cards(&s.pool, &an::now_hour()).await?))
+}
+
+/// Rule-based country summary; also the fallback when AI is off.
+pub fn digest_rules(rows: &[(String, f64, Option<f64>)]) -> String {
+    if rows.is_empty() {
+        return "• Данных пока нет — сборщик ещё загружает информацию.".into();
+    }
+    let mut sorted = rows.to_vec();
+    sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let worst = &sorted[0];
+    let best = &sorted[sorted.len() - 1];
+    let bad = sorted.iter().filter(|r| r.1 > 100.0).count();
+    let mut lines = vec![
+        format!(
+            "Хуже всего воздух в городе {}: AQI {:.0} — «{}».",
+            worst.0,
+            worst.1,
+            Level::from_aqi(worst.1).label()
+        ),
+        format!("Чище всего — {}: AQI {:.0}.", best.0, best.1),
+        format!("AQI выше 100 в {} из {} городов.", bad, sorted.len()),
+    ];
+    if let Some(jump) = sorted
+        .iter()
+        .filter(|r| r.2.is_some_and(|c| c >= 30.0))
+        .max_by(|a, b| a.2.unwrap_or(0.0).total_cmp(&b.2.unwrap_or(0.0)))
+    {
+        lines.push(format!(
+            "Сильнее всего за сутки ухудшилось в городе {}: +{:.0} AQI.",
+            jump.0,
+            jump.2.unwrap_or(0.0)
+        ));
+    }
+    lines
+        .into_iter()
+        .map(|l| format!("• {l}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+async fn digest(State(s): State<AppState>) -> ApiResult<Json<crate::ai::Advice>> {
+    let now = an::now_hour();
+    let cards = city_cards(&s.pool, &now).await?;
+    let rows: Vec<(String, f64, Option<f64>)> = cards
+        .iter()
+        .filter_map(|c| {
+            c.current
+                .as_ref()
+                .map(|cur| (c.city.name.clone(), cur.aqi, c.change_24h))
+        })
         .collect();
-    Ok(Json(cards))
+    let data: Vec<Value> = cards
+        .iter()
+        .filter_map(|c| {
+            c.current.as_ref().map(|cur| {
+                json!({ "city": c.city.name, "aqi": cur.aqi, "level": cur.category.label,
+                        "pm25": cur.pm25, "aqiChange24h": c.change_24h })
+            })
+        })
+        .collect();
+    let data_json = serde_json::to_string(&data).unwrap_or_default();
+    let advice = s
+        .advisor
+        .digest(&data_json, digest_rules(&rows), format!("digest:{now}"))
+        .await;
+    Ok(Json(advice))
 }
 
 #[derive(Serialize)]
