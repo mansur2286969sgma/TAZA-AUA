@@ -65,7 +65,7 @@ export function HomeView({ cities, lang }: { cities: CityCard[]; lang: Lang }) {
       <Digest lang={lang} />
 
       <section className="grid gap-4 lg:grid-cols-[1fr_360px]">
-        <div className="card flex h-[620px] flex-col overflow-hidden p-2">
+        <div className="card flex h-[620px] min-w-0 flex-col overflow-hidden p-2">
           <div className="min-h-0 flex-1">
             <CityMap cities={cities} selected={selected} onSelect={setSelected} lang={lang} />
           </div>
@@ -74,7 +74,7 @@ export function HomeView({ cities, lang }: { cities: CityCard[]; lang: Lang }) {
           </div>
         </div>
 
-        <aside className="card flex h-[620px] flex-col p-3">
+        <aside className="card flex h-[620px] min-w-0 flex-col p-3">
           <div className="flex gap-2">
             <input
               value={query}

@@ -43,7 +43,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <html lang={lang}>
       <body className="font-sans text-slate-200 antialiased">
         <header className="sticky top-0 z-[1000] border-b border-line/70 bg-ink/80 backdrop-blur">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3">
+          {/* Phone: logo + language on the first row, navigation as a full-width second row. */}
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
             <Link href="/" className="flex items-center gap-2.5">
               <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent/15 text-lg">🌬️</span>
               <span className="leading-tight">
@@ -51,18 +52,18 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 <span className="hidden text-[11px] text-muted sm:block">{dict.brandTagline}</span>
               </span>
             </Link>
-            <div className="flex items-center gap-1 sm:gap-3">
-              <nav className="flex gap-0.5 text-sm sm:gap-1">
-                {nav.map((item) => (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className="whitespace-nowrap rounded-lg px-2 py-1.5 text-slate-300 transition hover:bg-white/5 hover:text-white sm:px-3"
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </nav>
+            <nav className="order-last -mx-2 flex w-[calc(100%+1rem)] gap-0.5 overflow-x-auto text-sm sm:order-none sm:mx-0 sm:ml-auto sm:w-auto sm:gap-1">
+              {nav.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="whitespace-nowrap rounded-lg px-2 py-1.5 text-slate-300 transition hover:bg-white/5 hover:text-white sm:px-3"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+            <div className="ml-auto sm:ml-0">
               <LangSwitch lang={lang} />
             </div>
           </div>
