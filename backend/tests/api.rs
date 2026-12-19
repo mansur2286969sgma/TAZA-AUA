@@ -25,10 +25,38 @@ async fn app() -> axum::Router {
         })
         .collect();
     db::upsert_hours(&pool, 4, &rows).await.unwrap(); // Karaganda
-    router(AppState { pool, advisor: Arc::new(Advisor::new(None, 5).unwrap()), tz_offset: 5 })
+    router(AppState {
+        pool,
+        advisor: Arc::new(Advisor::new(None, 5).unwrap()),
+        tz_offset: 5,
+    })
 }
 
-async fn call(app: axum::Router, method: &str, uri: &str, body: Option<&str>) -> (StatusCode, Value) {
+async fn raw(app: axum::Router, uri: &str) -> (StatusCode, String, String) {
+    let response = app
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let disposition = response
+        .headers()
+        .get("content-disposition")
+        .map(|v| v.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        disposition,
+        String::from_utf8(bytes.to_vec()).unwrap(),
+    )
+}
+
+async fn call(
+    app: axum::Router,
+    method: &str,
+    uri: &str,
+    body: Option<&str>,
+) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)
@@ -38,7 +66,10 @@ async fn call(app: axum::Router, method: &str, uri: &str, body: Option<&str>) ->
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 #[tokio::test]
@@ -102,5 +133,21 @@ async fn advice_falls_back_to_rules_without_ai() {
         Some(&format!(r#"{{"question":"{long}"}}"#)),
     )
     .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn exports_past_hours_as_csv() {
+    let (status, disposition, body) =
+        raw(app().await, "/api/cities/karaganda/export.csv?days=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.contains("taza-aua-karaganda-1d.csv"));
+    let mut lines = body.lines();
+    assert!(lines.next().unwrap().starts_with("ts_utc,local_time,pm2_5"));
+    let rows: Vec<&str> = lines.collect();
+    assert_eq!(rows.len(), 25, "24 hours back + current hour, no forecast");
+    assert_eq!(rows[0].split(',').count(), 11);
+
+    let (status, _, _) = raw(app().await, "/api/cities/karaganda/export.csv?days=500").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }

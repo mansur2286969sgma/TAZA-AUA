@@ -44,9 +44,17 @@ export default async function CityPage({ params }: Props) {
 
   return (
     <div className="space-y-5">
-      <Link href="/" className="text-sm text-muted hover:text-white">
-        ← все города
-      </Link>
+      <div className="flex items-center justify-between gap-3">
+        <Link href="/" className="text-sm text-muted hover:text-white">
+          ← все города
+        </Link>
+        <a
+          href={`/api/backend/cities/${d.city.slug}/export.csv?days=30`}
+          className="rounded-lg border border-line px-3 py-1.5 text-xs text-slate-300 transition hover:border-accent/50 hover:text-white"
+        >
+          ⬇ Скачать CSV за 30 дней
+        </a>
+      </div>
 
       <section className="card grid gap-6 p-6 md:grid-cols-[auto_1fr]">
         <div className="flex items-center gap-6">

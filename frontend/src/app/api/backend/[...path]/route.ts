@@ -14,10 +14,10 @@ async function forward(request: Request, path: string[]) {
       cache: "no-store",
       signal: AbortSignal.timeout(120_000),
     });
-    return new Response(response.body, {
-      status: response.status,
-      headers: { "content-type": response.headers.get("content-type") ?? "application/json" },
-    });
+    const headers = new Headers({ "content-type": response.headers.get("content-type") ?? "application/json" });
+    const disposition = response.headers.get("content-disposition");
+    if (disposition) headers.set("content-disposition", disposition);
+    return new Response(response.body, { status: response.status, headers });
   } catch {
     return Response.json({ error: "Сервер данных недоступен" }, { status: 502 });
   }

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
+use axum::http::header;
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -27,6 +29,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/cities", get(list_cities))
         .route("/api/cities/{slug}", get(city_detail))
         .route("/api/cities/{slug}/advice", post(advice))
+        .route("/api/cities/{slug}/export.csv", get(export_csv))
         .route("/api/ranking", get(ranking))
         .with_state(state)
 }
@@ -328,4 +331,59 @@ fn build_context(city: &City, hours: &[Hour], now: &str, tz: i64) -> AdviceConte
         best_window_aqi: window.map(|w| w.avg_aqi),
         who_daily_pm25_limit: aqi::WHO_PM25_DAILY,
     }
+}
+
+#[derive(Deserialize)]
+struct ExportQuery {
+    days: Option<i64>,
+}
+
+fn csv_cell(v: Option<f64>) -> String {
+    v.map(|x| x.to_string()).unwrap_or_default()
+}
+
+/// Raw hourly data for analysis in Excel / pandas. Up to 92 days, past hours only.
+async fn export_csv(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<ExportQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let city = find_city(&s.pool, &slug).await?;
+    let days = q.days.unwrap_or(30);
+    if !(1..=92).contains(&days) {
+        return Err(ApiError::BadRequest("days должен быть от 1 до 92".into()));
+    }
+    let now = an::now_hour();
+    let hours = db::hours(&s.pool, Some(city.id), &an::shift(&now, -days * 24), &now).await?;
+    let mut csv =
+        String::from("ts_utc,local_time,pm2_5,pm10,no2,so2,co,o3,us_aqi,temperature_c,wind_kmh\n");
+    for h in &hours {
+        let local = an::shift(&h.ts, s.tz_offset);
+        let row = [
+            h.ts.clone(),
+            local,
+            csv_cell(h.pm2_5),
+            csv_cell(h.pm10),
+            csv_cell(h.no2),
+            csv_cell(h.so2),
+            csv_cell(h.co),
+            csv_cell(h.o3),
+            csv_cell(an::aqi_of(h).map(f64::round)),
+            csv_cell(h.temperature),
+            csv_cell(h.wind_speed),
+        ];
+        csv.push_str(&row.join(","));
+        csv.push('\n');
+    }
+    let filename = format!("taza-aua-{}-{}d.csv", city.slug, days);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        csv,
+    ))
 }
