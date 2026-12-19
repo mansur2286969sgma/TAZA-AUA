@@ -8,6 +8,7 @@ import type { CityCard } from "@/lib/types";
 
 import { AqiBadge } from "./AqiBadge";
 import { CityMap } from "./CityMap";
+import { Digest } from "./Digest";
 import { Legend } from "./Legend";
 
 type Sort = "aqi" | "name";
@@ -54,6 +55,8 @@ export function HomeView({ cities }: { cities: CityCard[] }) {
           <div className="text-sm text-muted">данные обновляются каждый час</div>
         </div>
       </section>
+
+      <Digest />
 
       <section className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="card flex h-[620px] flex-col overflow-hidden p-2">
