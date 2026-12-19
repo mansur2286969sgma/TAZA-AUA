@@ -58,6 +58,11 @@ docker compose up -d --build
 Локальная модель вместо Gemini: `docker compose --profile local-ai up -d --build`,
 затем `docker compose exec ollama ollama pull qwen3:8b` и в `.env` указать `AI_BASE_URL=http://ollama:11434/v1`, `AI_MODEL=qwen3:8b`.
 
+### На сервер (HTTPS)
+
+`docker compose -f compose.prod.yml up -d --build` поднимает всё за Caddy с автоматическим сертификатом.
+Пошаговая инструкция для Oracle Cloud: [deploy/README.md](deploy/README.md).
+
 ### Без Docker
 
 ```bash

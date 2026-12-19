@@ -1,0 +1,58 @@
+# Production: HTTPS via Caddy (automatic Let's Encrypt certificates).
+#   cp .env.example .env   # set DOMAIN, SITE_URL and the AI key
+#   docker compose -f compose.prod.yml up -d --build
+# Full guide: deploy/README.md
+name: taza-aua-prod
+
+services:
+  backend:
+    build: ./backend
+    environment:
+      BIND_ADDRESS: "0.0.0.0:8081"
+      DATABASE_URL: "sqlite:///app/data/taza-aua.sqlite?mode=rwc"
+      COLLECT_INTERVAL_MIN: "${COLLECT_INTERVAL_MIN:-60}"
+      TZ_OFFSET_HOURS: "${TZ_OFFSET_HOURS:-5}"
+      AI_BASE_URL: "${AI_BASE_URL:-}"
+      AI_API_KEY: "${AI_API_KEY:-}"
+      AI_MODEL: "${AI_MODEL:-}"
+      AI_MAX_PER_MINUTE: "${AI_MAX_PER_MINUTE:-20}"
+      RUST_LOG: "info"
+    volumes:
+      - backend_data:/app/data
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_API_URL: "http://backend:8081/api"
+      SITE_URL: "${SITE_URL:?Set SITE_URL in .env, e.g. https://taza-aua.example.com}"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: "${DOMAIN:?Set DOMAIN in .env, e.g. taza-aua.example.com}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  backend_data:
+  caddy_data:
+  caddy_config:
