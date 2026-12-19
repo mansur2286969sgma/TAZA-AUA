@@ -10,7 +10,7 @@ export function parseLang(value: string | undefined | null): Lang {
 
 const ru = {
   brandTagline: "таза ауа · чистый воздух",
-  nav: { map: "Карта", ranking: "Рейтинг", compare: "Сравнить", about: "О проекте" },
+  nav: { map: "Карта", ranking: "Рейтинг", compare: "Сравнить", about: "О проекте", status: "Статус" },
   footer:
     "Данные: Open-Meteo Air Quality API (модель CAMS) · Карта: © OpenStreetMap, © CARTO · Не является медицинской рекомендацией.",
   units: { ugm3: "мкг/м³", kmh: "км/ч" },
@@ -214,7 +214,7 @@ export type Dict = typeof ru;
 
 const en: Dict = {
   brandTagline: "taza aua · clean air",
-  nav: { map: "Map", ranking: "Ranking", compare: "Compare", about: "About" },
+  nav: { map: "Map", ranking: "Ranking", compare: "Compare", about: "About", status: "Status" },
   footer: "Data: Open-Meteo Air Quality API (CAMS model) · Map: © OpenStreetMap, © CARTO · Not medical advice.",
   units: { ugm3: "µg/m³", kmh: "km/h" },
   levels: {
@@ -419,7 +419,7 @@ const en: Dict = {
 
 const kk: Dict = {
   brandTagline: "Қазақстан қалаларының ауасы",
-  nav: { map: "Карта", ranking: "Рейтинг", compare: "Салыстыру", about: "Жоба туралы" },
+  nav: { map: "Карта", ranking: "Рейтинг", compare: "Салыстыру", about: "Жоба туралы", status: "Күйі" },
   footer:
     "Деректер: Open-Meteo Air Quality API (CAMS моделі) · Карта: © OpenStreetMap, © CARTO · Медициналық кеңес емес.",
   units: { ugm3: "мкг/м³", kmh: "км/сағ" },

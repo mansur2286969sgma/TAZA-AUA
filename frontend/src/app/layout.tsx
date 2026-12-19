@@ -77,6 +77,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <a href="/api/backend/docs" className="hover:text-white">
               API
             </a>
+            <Link href="/status" className="hover:text-white">
+              {dict.nav.status}
+            </Link>
             <a href="https://github.com/mansur2286969sgma/TAZA-AUA" className="hover:text-white">
               GitHub
             </a>

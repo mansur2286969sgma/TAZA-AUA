@@ -114,6 +114,8 @@ export interface Accuracy {
 }
 
 export interface Status {
+  version: string;
+  uptimeSeconds: number;
   lastRun: {
     startedAt: string;
     finishedAt: string;

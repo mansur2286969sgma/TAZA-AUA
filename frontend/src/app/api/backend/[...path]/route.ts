@@ -13,7 +13,11 @@ function forwardHeaders(request: Request): HeadersInit {
   return headers;
 }
 
+// Internal endpoints stay inside the Docker network (Prometheus scrapes the backend directly).
+const PRIVATE = new Set(["metrics"]);
+
 async function forward(request: Request, path: string[]) {
+  if (PRIVATE.has(path[0])) return Response.json({ error: "Not found" }, { status: 404 });
   const search = new URL(request.url).search;
   const target = `${backendUrl}/${path.map(encodeURIComponent).join("/")}${search}`;
   try {

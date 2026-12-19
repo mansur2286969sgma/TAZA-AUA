@@ -1,8 +1,8 @@
-import { getStatus } from "@/lib/api";
+import Link from "next/link";
+
 import { LEVELS } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
-import type { Status } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "About — Taza Aua" };
@@ -137,12 +137,6 @@ export default async function AboutPage() {
   const lang = await getLang();
   const x = TEXT[lang];
   const levels = t(lang).levels;
-  let status: Status | null = null;
-  try {
-    status = await getStatus();
-  } catch {
-    status = null;
-  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -173,27 +167,9 @@ export default async function AboutPage() {
         ))}
       </section>
 
-      <section className="card p-6 text-sm">
-        <h2 className="mb-3 text-lg font-semibold text-white">{x.status}</h2>
-        {status ? (
-          <dl className="grid grid-cols-2 gap-y-2">
-            <dt className="text-muted">{x.lastRun}</dt>
-            <dd className="text-white">
-              {status.lastRun ? new Date(status.lastRun.finishedAt).toLocaleString(x.locale) : x.never}
-            </dd>
-            <dt className="text-muted">{x.updated}</dt>
-            <dd className="text-white">
-              {status.lastRun ? x.runResult(status.lastRun.okCities, status.lastRun.failedCities) : "—"}
-            </dd>
-            <dt className="text-muted">{x.hours}</dt>
-            <dd className="text-white">{status.storedHours.toLocaleString(x.locale)}</dd>
-            <dt className="text-muted">{x.ai}</dt>
-            <dd className="text-white">{status.ai.enabled ? x.aiOn(status.ai.model) : x.aiOff}</dd>
-          </dl>
-        ) : (
-          <p className="text-muted">{x.offline}</p>
-        )}
-      </section>
+      <Link href="/status" className="card block p-6 text-sm transition hover:border-accent/40">
+        <span className="text-lg font-semibold text-white">{x.status} →</span>
+      </Link>
 
       <section className="card p-6 text-sm text-slate-300">
         <h2 className="mb-2 text-lg font-semibold text-white">{x.stack}</h2>
