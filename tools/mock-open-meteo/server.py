@@ -112,8 +112,11 @@ def weather(q):
 def chat(body):
     user = next((m["content"] for m in body.get("messages", []) if m.get("role") == "user"), "")
     english = "LANGUAGE: English" in user
+    kazakh = "LANGUAGE: қазақ" in user
     question = user.split("QUESTION:", 1)[1].strip() if "QUESTION:" in user else ""
-    if english:
+    if kazakh:
+        text = "• e2e сынақтарына арналған ЖИ жауабы.\n• Сұрақ: " + (question or "шолу")
+    elif english:
         text = "• Mock AI advice for end-to-end tests.\n• Question: " + (question or "summary")
     else:
         text = "• Тестовый ответ ИИ для e2e-тестов.\n• Вопрос: " + (question or "сводка")
