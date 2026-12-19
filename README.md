@@ -85,9 +85,23 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 ## Тесты
 
 ```bash
-cd backend && cargo test       # 25 тестов: AQI, парсинг, аналитика, API
-cd frontend && npm test        # форматирование времени и цветов
+cd backend && cargo test       # unit + API-тесты (AQI, парсинг, ретраи, аналитика, ИИ-фолбэк)
+cd frontend && npm test        # форматирование времени, цветов, переводов
 ```
+
+**End-to-end** (Playwright, настоящий браузер, десктоп + телефон) — весь стек на фейковых данных:
+
+```bash
+docker compose -f compose.yml -f compose.e2e.yml up -d --build --wait
+cd e2e && npm ci && npx playwright install chromium && npx playwright test
+```
+
+CI на каждый push: clippy + тесты backend, линтер + тесты + сборка frontend, сборка Docker-образов и e2e-тесты.
+
+## Разработка без интернета
+
+`tools/mock-open-meteo/server.py` — детерминированная замена Open-Meteo и ИИ (только стандартная библиотека Python).
+`docker compose -f compose.yml -f compose.e2e.yml up` поднимает сайт на этих данных, ключи и интернет не нужны.
 
 ## Честно о данных
 
