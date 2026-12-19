@@ -7,7 +7,7 @@ async function overflowPx(page: Page): Promise<number> {
   return page.evaluate((width) => document.documentElement.scrollWidth - width, device);
 }
 
-for (const path of ["/", "/city/karaganda", "/ranking", "/compare", "/about"]) {
+for (const path of ["/", "/city/karaganda", "/ranking", "/compare", "/about", "/status"]) {
   test(`no horizontal overflow on ${path}`, async ({ page }) => {
     await page.goto(path);
     await page.waitForLoadState("networkidle");

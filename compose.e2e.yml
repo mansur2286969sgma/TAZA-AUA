@@ -11,6 +11,9 @@ services:
       AI_BASE_URL: "http://mock:8090/v1"
       AI_API_KEY: ""
       AI_MODEL: "mock-model"
+      # The e2e suite opens many city pages per minute; the production limit would make it flaky.
+      AI_MAX_PER_MINUTE: "10000"
+      AI_MAX_PER_CLIENT_PER_MINUTE: "10000"
       TELEGRAM_API_URL: "http://mock:8090"
       TELEGRAM_BOT_TOKEN: "test"
     depends_on:

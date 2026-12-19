@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const PAGES = ["/", "/city/karaganda", "/ranking", "/compare", "/about"];
+const PAGES = ["/", "/city/karaganda", "/ranking", "/compare", "/about", "/status"];
 
 for (const lang of ["ru", "kk", "en"]) {
   for (const path of PAGES) {

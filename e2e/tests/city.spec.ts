@@ -68,3 +68,13 @@ test("weekly summary block shows two-week comparison and AI text", async ({ page
   await expect(weekly.getByText("ИИ · mock-model")).toBeVisible();
   await expect(weekly).toContainText("Тестовый ответ ИИ");
 });
+
+test("status page reports a healthy system; metrics are not exposed publicly", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Статус" }).click();
+  await expect(page).toHaveURL(/\/status$/);
+  await expect(page.getByRole("status")).toContainText("Всё работает");
+  await expect(page.getByText("mock-model")).toBeVisible();
+  await expect(page.getByText("@TazaAuaTestBot")).toBeVisible();
+  expect((await request.get("/api/backend/metrics")).status()).toBe(404);
+});

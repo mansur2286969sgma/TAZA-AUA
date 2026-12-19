@@ -143,10 +143,17 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 | GET | `/api/digest?lang=en` | ИИ-сводка по всем городам (кэш на час) |
 | GET | `/api/status` | свежесть данных, последний сбор, ИИ, Telegram |
 
+## Мониторинг
+
+- Страница **`/status`** на сайте: общее состояние, свежесть данных, последний сбор, ИИ, Telegram, версия, аптайм.
+- **`/api/metrics`** у backend в формате Prometheus (снаружи через сайт закрыт — читается внутри Docker-сети):
+  `taza_aua_http_requests_total{route,method,status}`, `taza_aua_data_age_minutes`, `taza_aua_city_aqi{city}`,
+  `taza_aua_collector_city_fetches_total`, `taza_aua_ai_requests_total{result}`, `taza_aua_telegram_messages_total` и др.
+
 ## Тесты
 
 ```bash
-cd backend && cargo test       # 73 теста: AQI, аналитика, «умный» прогноз (walk-forward), ИИ и лимиты, бот, API, OpenAPI
+cd backend && cargo test       # 77 тестов: AQI, аналитика, «умный» прогноз (walk-forward), ИИ и лимиты, бот (3 языка), метрики, API, OpenAPI
 cd frontend && npm test        # форматирование времени, цветов, переводов
 ```
 
@@ -157,7 +164,7 @@ docker compose -f compose.yml -f compose.e2e.yml up -d --build --wait
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
 ```
 
-CI на каждый push: clippy + тесты backend → линтер, тесты и сборка frontend → сборка Docker-образов и 23 e2e-сценария.
+CI на каждый push: clippy + тесты backend → линтер, тесты и сборка frontend → сборка Docker-образов и 43 e2e-сценария (включая проверку доступности WCAG 2.1 AA на трёх языках).
 
 ## Честно о данных
 
