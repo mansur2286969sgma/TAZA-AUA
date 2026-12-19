@@ -1,5 +1,12 @@
 # Taza Aua 🌬️
 
+> **English:** Taza Aua (“clean air” in Kazakh) is an air-quality map for 18 cities of Kazakhstan. It shows the US AQI,
+> PM2.5 and other pollutants, a 7-day history, a 4-day forecast, a day × hour “smog calendar”, a city ranking and an
+> AI advisor that tells people — kids, people with asthma, runners, older adults — when it is safer to go outside.
+> Built with **Rust (axum + SQLite)**, **Next.js 16**, **Docker** and any OpenAI-compatible LLM (Gemini / Ollama).
+> The interface is available in **Russian and English** (switch in the header).
+
+
 **Таза ауа** — «чистый воздух» по-казахски. Карта качества воздуха в 18 городах Казахстана: AQI, PM2.5 и другие
 загрязнители, история, прогноз на 4 дня и ИИ-советник, который подсказывает, когда безопаснее выходить на улицу.
 
@@ -17,6 +24,7 @@ Taza Aua собирает их в одном месте и объясняет п
 - 🏆 Рейтинг городов за сутки / неделю / месяц
 - ⬇️ Выгрузка почасовых данных в CSV для анализа в Excel / pandas
 - 📱 Адаптивная вёрстка для телефона
+- 🌐 Русский и английский интерфейс (переключатель RU/EN), ИИ отвечает на выбранном языке
 - 📰 ИИ-сводка по стране на главной: где хуже и лучше всего прямо сейчас
 - ✨ ИИ-советник с профилями (ребёнок, астма, спорт, пожилой) и свободными вопросами.
   Работает с любым OpenAI-совместимым API (Gemini, Ollama/Qwen). Без ИИ — честный режим «по правилам»
@@ -71,7 +79,7 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 ## Тесты
 
 ```bash
-cd backend && cargo test       # 23 теста: AQI, парсинг, аналитика, API
+cd backend && cargo test       # 25 тестов: AQI, парсинг, аналитика, API
 cd frontend && npm test        # форматирование времени и цветов
 ```
 
