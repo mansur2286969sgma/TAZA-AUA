@@ -8,7 +8,7 @@ export function parseLang(value: string | undefined | null): Lang {
 
 const ru = {
   brandTagline: "таза ауа · чистый воздух",
-  nav: { map: "Карта", ranking: "Рейтинг", about: "О проекте" },
+  nav: { map: "Карта", ranking: "Рейтинг", compare: "Сравнить", about: "О проекте" },
   footer:
     "Данные: Open-Meteo Air Quality API (модель CAMS) · Карта: © OpenStreetMap, © CARTO · Не является медицинской рекомендацией.",
   units: { ugm3: "мкг/м³", kmh: "км/ч" },
@@ -134,6 +134,23 @@ const ru = {
     whoNote: "Бирюзовая линия — суточная норма ВОЗ 2021 для PM2.5.",
     who: "Норма ВОЗ",
   },
+  compare: {
+    title: "Сравнение городов",
+    subtitle: "PM2.5 за последние 7 дней и прогноз на 4 дня.",
+    button: "Сравнить",
+    vs: "против",
+    now: "Сейчас",
+    cleaner: (city: string, pct: number) => `За неделю воздух в городе ${city} чище в среднем на ${pct}%.`,
+    same: "За неделю уровень PM2.5 в этих городах примерно одинаковый.",
+    rows: {
+      aqi: "AQI сейчас",
+      pm24: "PM2.5 за 24 ч",
+      pm7: "PM2.5 за 7 дней",
+      pm30: "PM2.5 за 30 дней",
+      who: "Дней выше нормы ВОЗ (30 дн.)",
+      worst: "Худший AQI за неделю",
+    },
+  },
   months: ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"],
   weekdays: ["вс", "пн", "вт", "ср", "чт", "пт", "сб"],
 };
@@ -142,7 +159,7 @@ export type Dict = typeof ru;
 
 const en: Dict = {
   brandTagline: "taza aua · clean air",
-  nav: { map: "Map", ranking: "Ranking", about: "About" },
+  nav: { map: "Map", ranking: "Ranking", compare: "Compare", about: "About" },
   footer: "Data: Open-Meteo Air Quality API (CAMS model) · Map: © OpenStreetMap, © CARTO · Not medical advice.",
   units: { ugm3: "µg/m³", kmh: "km/h" },
   levels: {
@@ -270,6 +287,23 @@ const en: Dict = {
     empty: "No data for this period yet.",
     whoNote: "The teal line is the WHO 2021 daily limit for PM2.5.",
     who: "WHO limit",
+  },
+  compare: {
+    title: "Compare cities",
+    subtitle: "PM2.5 for the last 7 days and the 4-day forecast.",
+    button: "Compare",
+    vs: "vs",
+    now: "Now",
+    cleaner: (city: string, pct: number) => `Over the week, the air in ${city} was ${pct}% cleaner on average.`,
+    same: "Over the week, PM2.5 levels in these cities were about the same.",
+    rows: {
+      aqi: "AQI now",
+      pm24: "PM2.5, 24 h",
+      pm7: "PM2.5, 7 days",
+      pm30: "PM2.5, 30 days",
+      who: "Days above WHO (30 d)",
+      worst: "Worst AQI this week",
+    },
   },
   months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],

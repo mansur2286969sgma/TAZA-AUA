@@ -30,6 +30,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const nav = [
     { href: "/", label: dict.nav.map },
     { href: "/ranking", label: dict.nav.ranking },
+    { href: "/compare", label: dict.nav.compare },
     { href: "/about", label: dict.nav.about },
   ];
   return (
