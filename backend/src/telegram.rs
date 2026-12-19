@@ -208,6 +208,7 @@ pub fn find_city<'a>(cities: &'a [City], query: &str) -> Option<&'a City> {
             normalize(&c.slug),
             normalize(&c.name),
             normalize(&c.name_en),
+            normalize(&c.name_kk),
         ]
     };
     if let Some(city) = cities.iter().find(|c| names(c).contains(&q)) {
@@ -296,7 +297,28 @@ pub struct Bot {
 }
 
 fn lang_of(code: &str) -> Lang {
-    if code == "en" { Lang::En } else { Lang::Ru }
+    match code {
+        "en" => Lang::En,
+        "kk" => Lang::Kk,
+        _ => Lang::Ru,
+    }
+}
+
+fn lang_code(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Ru => "ru",
+        Lang::En => "en",
+        Lang::Kk => "kk",
+    }
+}
+
+/// City name in the chat's language.
+fn name_in(city: &City, lang: Lang) -> &str {
+    match lang {
+        Lang::En => &city.name_en,
+        Lang::Kk if !city.name_kk.is_empty() => &city.name_kk,
+        _ => &city.name,
+    }
 }
 
 impl Bot {
@@ -306,7 +328,8 @@ impl Bot {
         language_code: Option<&str>,
     ) -> sqlx::Result<ChatSettings> {
         let lang = match language_code.map(|c| c.split('-').next().unwrap_or(c)) {
-            Some("ru" | "kk" | "uk" | "be" | "ky" | "uz") | None => "ru",
+            Some("kk") => "kk",
+            Some("ru" | "uk" | "be" | "ky" | "uz") | None => "ru",
             Some(_) => "en",
         };
         sqlx::query("INSERT OR IGNORE INTO tg_chats (chat_id, lang, threshold, created_at) VALUES (?, ?, ?, ?)")
@@ -343,8 +366,9 @@ impl Bot {
     fn report(&self, city: &City, ctx: &AdviceContext, lang: Lang) -> String {
         let (Some(aqi), Some(level)) = (ctx.aqi_now, ctx.level_now) else {
             return match lang {
-                Lang::Ru | Lang::Kk => format!("Для города {} пока нет данных.", ctx.city),
+                Lang::Ru => format!("Для города {} пока нет данных.", ctx.city),
                 Lang::En => format!("No data for {} yet.", ctx.city),
+                Lang::Kk => format!("{} қаласы бойынша әзірге деректер жоқ.", ctx.city),
             };
         };
         let mut lines = vec![format!(
@@ -355,7 +379,10 @@ impl Bot {
         )];
         let mut details = Vec::new();
         if let Some(pm) = ctx.pm25_now {
-            details.push(format!("PM2.5 {pm:.0} {}", lang.pick("мкг/м³", "µg/m³")));
+            details.push(format!(
+                "PM2.5 {pm:.0} {}",
+                lang.pick3("мкг/м³", "µg/m³", "мкг/м³")
+            ));
         }
         if let Some(t) = ctx.temperature_c {
             details.push(format!("{t:.0}°C"));
@@ -363,8 +390,8 @@ impl Bot {
         if let Some(w) = ctx.wind_kmh {
             details.push(format!(
                 "{} {w:.0} {}",
-                lang.pick("ветер", "wind"),
-                lang.pick("км/ч", "km/h")
+                lang.pick3("ветер", "wind", "жел"),
+                lang.pick3("км/ч", "km/h", "км/сағ")
             ));
         }
         if !details.is_empty() {
@@ -372,10 +399,9 @@ impl Bot {
         }
         if let (Some(window), Some(w_aqi)) = (&ctx.best_window_local, ctx.best_window_aqi) {
             lines.push(match lang {
-                Lang::Ru | Lang::Kk => {
-                    format!("Лучшее время на улицу: {window} (AQI ≈ {w_aqi:.0})")
-                }
+                Lang::Ru => format!("Лучшее время на улицу: {window} (AQI ≈ {w_aqi:.0})"),
                 Lang::En => format!("Best time to go out: {window} (AQI ≈ {w_aqi:.0})"),
+                Lang::Kk => format!("Далаға шығуға ең қолайлы уақыт: {window} (AQI ≈ {w_aqi:.0})"),
             });
         }
         if let Some(link) = self.city_link(city) {
@@ -386,7 +412,7 @@ impl Bot {
 
     fn help(lang: Lang, threshold: i64) -> String {
         match lang {
-            Lang::Ru | Lang::Kk => format!(
+            Lang::Ru => format!(
                 "👋 Это <b>Taza Aua</b> — бот о качестве воздуха в 18 городах Казахстана.\n\n\
                  /now Караганда — воздух сейчас\n\
                  /subscribe Караганда — присылать оповещения о смоге\n\
@@ -394,8 +420,19 @@ impl Bot {
                  /week Караганда — итоги недели (подписчикам приходят по воскресеньям)\n\
                  /threshold {threshold} — порог оповещений по AQI (сейчас {threshold})\n\
                  /unsubscribe Караганда — отписаться, /stop — от всех\n\
-                 /lang en — English\n\n\
+                 /lang kk — қазақша, /lang en — English\n\n\
                  Можно просто написать название города."
+            ),
+            Lang::Kk => format!(
+                "👋 Бұл — <b>Taza Aua</b>, Қазақстанның 18 қаласындағы ауа сапасы туралы бот.\n\n\
+                 /now Қарағанды — қазіргі ауа\n\
+                 /subscribe Қарағанды — түтін туралы хабарламалар алу\n\
+                 /list — менің жазылымдарым\n\
+                 /week Қарағанды — апта қорытындысы (жазылушыларға жексенбі сайын келеді)\n\
+                 /threshold {threshold} — AQI бойынша хабарлама шегі (қазір {threshold})\n\
+                 /unsubscribe Қарағанды — жазылымнан шығу, /stop — барлығынан\n\
+                 /lang ru — русский, /lang en — English\n\n\
+                 Қала атауын жай ғана жаза салуға болады."
             ),
             Lang::En => format!(
                 "👋 This is <b>Taza Aua</b> — an air quality bot for 18 cities of Kazakhstan.\n\n\
@@ -405,7 +442,7 @@ impl Bot {
                  /week Karaganda — weekly summary (subscribers get it on Sundays)\n\
                  /threshold {threshold} — AQI alert threshold (now {threshold})\n\
                  /unsubscribe Karaganda — unsubscribe, /stop — from all\n\
-                 /lang ru — русский\n\n\
+                 /lang ru — русский, /lang kk — қазақша\n\n\
                  You can also just type a city name."
             ),
         }
@@ -413,12 +450,16 @@ impl Bot {
 
     fn city_not_found(lang: Lang, query: &str) -> String {
         match lang {
-            Lang::Ru | Lang::Kk => format!(
+            Lang::Ru => format!(
                 "Не нашёл город «{}». Доступны: Астана, Алматы, Шымкент, Караганда, Темиртау, Петропавловск, Павлодар, Экибастуз, Усть-Каменогорск, Семей, Актобе, Атырау, Актау, Уральск, Костанай, Кызылорда, Тараз, Жезказган.",
                 html_escape(query)
             ),
             Lang::En => format!(
                 "Could not find “{}”. Available: Astana, Almaty, Shymkent, Karaganda, Temirtau, Petropavlovsk, Pavlodar, Ekibastuz, Oskemen, Semey, Aktobe, Atyrau, Aktau, Oral, Kostanay, Kyzylorda, Taraz, Zhezkazgan.",
+                html_escape(query)
+            ),
+            Lang::Kk => format!(
+                "«{}» қаласы табылмады. Қолжетімді: Астана, Алматы, Шымкент, Қарағанды, Теміртау, Петропавл, Павлодар, Екібастұз, Өскемен, Семей, Ақтөбе, Атырау, Ақтау, Орал, Қостанай, Қызылорда, Тараз, Жезқазған.",
                 html_escape(query)
             ),
         }
@@ -446,11 +487,7 @@ impl Bot {
                 .bind(chat_id)
                 .fetch_one(&self.pool)
                 .await?;
-        let name = if lang == Lang::En {
-            &city.name_en
-        } else {
-            &city.name
-        };
+        let name = name_in(city, lang);
         let already = self
             .subscriptions(chat_id)
             .await?
@@ -458,8 +495,11 @@ impl Bot {
             .any(|c| c.id == city.id);
         if !already && count >= MAX_SUBSCRIPTIONS {
             return Ok(match lang {
-                Lang::Ru | Lang::Kk => format!(
+                Lang::Ru => format!(
                     "Можно подписаться максимум на {MAX_SUBSCRIPTIONS} городов. Отпишитесь от одного: /list"
+                ),
+                Lang::Kk => format!(
+                    "Ең көбі {MAX_SUBSCRIPTIONS} қалаға жазылуға болады. Алдымен біреуінен шығыңыз: /list"
                 ),
                 Lang::En => format!(
                     "You can follow at most {MAX_SUBSCRIPTIONS} cities. Unsubscribe from one first: /list"
@@ -484,10 +524,16 @@ impl Bot {
                 .await?;
         }
         let head = match (lang, smog_now) {
-            (Lang::Ru | Lang::Kk, false) => format!(
+            (Lang::Kk, false) => format!(
+                "🔔 {name} қаласына жазылым қосылды. AQI {threshold} немесе одан жоғары болғанда және ауа қайта тазарғанда хабарлаймын."
+            ),
+            (Lang::Kk, true) => format!(
+                "🔔 {name} қаласына жазылым қосылды. Қазір AQI сіздің шегіңізден ({threshold}) жоғары — ауа тазарғанда хабарлаймын."
+            ),
+            (Lang::Ru, false) => format!(
                 "🔔 Подписка на город {name} включена. Пришлю сообщение, когда AQI поднимется до {threshold} и выше, и когда воздух снова станет чище."
             ),
-            (Lang::Ru | Lang::Kk, true) => format!(
+            (Lang::Ru, true) => format!(
                 "🔔 Подписка на город {name} включена. Сейчас AQI уже выше вашего порога ({threshold}) — напишу, когда воздух станет чище."
             ),
             (Lang::En, false) => format!(
@@ -510,7 +556,7 @@ impl Bot {
         let settings = self.ensure_chat(chat_id, language_code).await?;
         let lang = lang_of(&settings.lang);
         let cities = db::cities(&self.pool).await?;
-        let usage = |ru: &str, en: &str| lang.pick(ru, en).to_owned();
+        let usage = |ru: &str, en: &str, kk: &str| lang.pick3(ru, en, kk).to_owned();
 
         Ok(match parse_command(text) {
             Command::Start(Some(arg)) => match find_city(&cities, &arg) {
@@ -534,6 +580,7 @@ impl Bot {
                     return Ok(usage(
                         "Напишите город: /now Караганда",
                         "Type a city: /now Karaganda",
+                        "Қаланы жазыңыз: /now Қарағанды",
                     ));
                 }
                 let mut parts = Vec::new();
@@ -546,10 +593,9 @@ impl Bot {
                 Some(city) => {
                     let report = self.report(city, &self.context(city, lang).await?, lang);
                     let hint = match lang {
-                        Lang::Ru | Lang::Kk => {
-                            format!("Оповещения о смоге: /subscribe {}", city.slug)
-                        }
+                        Lang::Ru => format!("Оповещения о смоге: /subscribe {}", city.slug),
                         Lang::En => format!("Smog alerts: /subscribe {}", city.slug),
+                        Lang::Kk => format!("Түтін туралы хабарламалар: /subscribe {}", city.slug),
                     };
                     format!("{report}\n\n{hint}")
                 }
@@ -558,6 +604,7 @@ impl Bot {
             Command::Subscribe(None) => usage(
                 "Напишите город: /subscribe Караганда",
                 "Type a city: /subscribe Karaganda",
+                "Қаланы жазыңыз: /subscribe Қарағанды",
             ),
             Command::Subscribe(Some(q)) => match find_city(&cities, &q) {
                 Some(city) => {
@@ -569,6 +616,7 @@ impl Bot {
             Command::Unsubscribe(None) => usage(
                 "Напишите город: /unsubscribe Караганда",
                 "Type a city: /unsubscribe Karaganda",
+                "Қаланы жазыңыз: /unsubscribe Қарағанды",
             ),
             Command::Unsubscribe(Some(q)) => match find_city(&cities, &q) {
                 Some(city) => {
@@ -577,14 +625,11 @@ impl Bot {
                         .bind(city.id)
                         .execute(&self.pool)
                         .await?;
-                    let name = if lang == Lang::En {
-                        &city.name_en
-                    } else {
-                        &city.name
-                    };
+                    let name = name_in(city, lang);
                     match lang {
-                        Lang::Ru | Lang::Kk => format!("🔕 Отписал от города {name}."),
+                        Lang::Ru => format!("🔕 Отписал от города {name}."),
                         Lang::En => format!("🔕 Unsubscribed from {name}."),
+                        Lang::Kk => format!("🔕 {name} қаласынан жазылым алынды."),
                     }
                 }
                 None => Self::city_not_found(lang, &q),
@@ -597,6 +642,7 @@ impl Bot {
                 usage(
                     "🔕 Все подписки отключены.",
                     "🔕 All subscriptions are off.",
+                    "🔕 Барлық жазылымдар өшірілді.",
                 )
             }
             Command::List => {
@@ -605,24 +651,20 @@ impl Bot {
                     usage(
                         "Подписок нет. Добавьте: /subscribe Караганда",
                         "No subscriptions. Add one: /subscribe Karaganda",
+                        "Жазылымдар жоқ. Қосу: /subscribe Қарағанды",
                     )
                 } else {
                     let names: Vec<String> = subs
                         .iter()
-                        .map(|c| {
-                            format!(
-                                "• {} (/unsubscribe {})",
-                                if lang == Lang::En {
-                                    &c.name_en
-                                } else {
-                                    &c.name
-                                },
-                                c.slug
-                            )
-                        })
+                        .map(|c| format!("• {} (/unsubscribe {})", name_in(c, lang), c.slug))
                         .collect();
                     match lang {
-                        Lang::Ru | Lang::Kk => format!(
+                        Lang::Kk => format!(
+                            "Сіздің қалаларыңыз (AQI шегі {}):\n{}",
+                            settings.threshold,
+                            names.join("\n")
+                        ),
+                        Lang::Ru => format!(
                             "Ваши города (порог AQI {}):\n{}",
                             settings.threshold,
                             names.join("\n")
@@ -647,8 +689,11 @@ impl Bot {
                         .execute(&self.pool)
                         .await?;
                     match lang {
-                        Lang::Ru | Lang::Kk => {
+                        Lang::Ru => {
                             format!("Готово: оповещу, когда AQI будет {value} и выше.")
+                        }
+                        Lang::Kk => {
+                            format!("Дайын: AQI {value} немесе одан жоғары болғанда хабарлаймын.")
                         }
                         Lang::En => {
                             format!("Done: I will alert you when AQI is {value} or higher.")
@@ -656,7 +701,11 @@ impl Bot {
                     }
                 }
                 _ => match lang {
-                    Lang::Ru | Lang::Kk => format!(
+                    Lang::Kk => format!(
+                        "51-ден 300-ге дейінгі санды көрсетіңіз, мысалы /threshold 100 (сезімтал топтарға зиянды) немесе /threshold 150 (зиянды). Қазір: {}.",
+                        settings.threshold
+                    ),
+                    Lang::Ru => format!(
                         "Укажите число от 51 до 300, например /threshold 100 (умеренно → вредно для чувствительных) или /threshold 150 (вредно). Сейчас: {}.",
                         settings.threshold
                     ),
@@ -670,14 +719,18 @@ impl Bot {
                 let new = match arg.as_deref().map(normalize).as_deref() {
                     Some("en" | "english") => Lang::En,
                     Some("ru" | "русский" | "рус") => Lang::Ru,
+                    Some("kk" | "kz" | "қаз" | "қазақша" | "казахский") => {
+                        Lang::Kk
+                    }
                     _ => {
                         return Ok(usage(
-                            "Используйте /lang ru или /lang en",
-                            "Use /lang ru or /lang en",
+                            "Используйте /lang ru, /lang kk или /lang en",
+                            "Use /lang ru, /lang kk or /lang en",
+                            "/lang ru, /lang kk немесе /lang en деп жазыңыз",
                         ));
                     }
                 };
-                let code = if new == Lang::En { "en" } else { "ru" };
+                let code = lang_code(new);
                 sqlx::query("UPDATE tg_chats SET lang = ? WHERE chat_id = ?")
                     .bind(code)
                     .bind(chat_id)
@@ -697,6 +750,7 @@ impl Bot {
                     return Ok(usage(
                         "Напишите город: /week Караганда",
                         "Type a city: /week Karaganda",
+                        "Қаланы жазыңыз: /week Қарағанды",
                     ));
                 }
                 self.weekly_text(&targets, lang).await?
@@ -704,6 +758,7 @@ impl Bot {
             Command::Unknown => usage(
                 "Не знаю такую команду. /help — список команд.",
                 "Unknown command. /help lists the commands.",
+                "Мұндай команда жоқ. /help — командалар тізімі.",
             ),
         })
     }
@@ -750,7 +805,14 @@ impl Bot {
             let Some(alert) = decision else { continue };
 
             let text = match (alert, lang) {
-                (Alert::Smog, Lang::Ru | Lang::Kk) => format!(
+                (Alert::Smog, Lang::Kk) => format!(
+                    "⚠️ <b>{} қаласында түтін</b>\nAQI {aqi:.0} дейін көтерілді (сіздің шегіңіз {}).\n\n{}\n\nЖазылымнан шығу: /unsubscribe {}",
+                    ctx.city,
+                    row.threshold,
+                    self.report(city, ctx, lang),
+                    city.slug
+                ),
+                (Alert::Smog, Lang::Ru) => format!(
                     "⚠️ <b>Смог в городе {}</b>\nAQI поднялся до {aqi:.0} (ваш порог {}).\n\n{}\n\nОтписаться: /unsubscribe {}",
                     ctx.city,
                     row.threshold,
@@ -764,7 +826,10 @@ impl Bot {
                     self.report(city, ctx, lang),
                     city.slug
                 ),
-                (Alert::Recovered, Lang::Ru | Lang::Kk) => {
+                (Alert::Recovered, Lang::Kk) => {
+                    format!("✅ {} қаласында ауа тазарды: AQI {aqi:.0}.", ctx.city)
+                }
+                (Alert::Recovered, Lang::Ru) => {
                     format!("✅ В городе {} воздух стал чище: AQI {aqi:.0}.", ctx.city)
                 }
                 (Alert::Recovered, Lang::En) => {
@@ -791,11 +856,7 @@ impl Bot {
         let mut parts = Vec::new();
         for city in cities {
             let report = crate::weekly::compute(&self.pool, city, self.tz_offset).await?;
-            let name = if lang == Lang::En {
-                &city.name_en
-            } else {
-                &city.name
-            };
+            let name = name_in(city, lang);
             parts.push(format!(
                 "📅 <b>{name}</b>\n{}",
                 crate::weekly::rules_text(&report, lang)
@@ -815,7 +876,7 @@ impl Bot {
         for (chat_id, lang) in chats {
             let lang = lang_of(&lang);
             let cities = self.subscriptions(chat_id).await?;
-            let head = lang.pick("🗓 Итоги недели", "🗓 Weekly summary");
+            let head = lang.pick3("🗓 Итоги недели", "🗓 Weekly summary", "🗓 Апта қорытындысы");
             out.push((
                 chat_id,
                 format!("{head}\n\n{}", self.weekly_text(&cities, lang).await?),
@@ -1006,6 +1067,15 @@ mod tests {
         assert!(find_city(&cities, "Акт").is_none(), "ambiguous prefix");
         assert!(find_city(&cities, "Ас").is_none(), "too short");
         assert!(find_city(&cities, "Москва").is_none());
+        let mut kk = cities.clone();
+        kk[3].name_kk = "Семей".into();
+        kk[0].name_kk = "Астана".into();
+        kk[1].name_kk = "Ақтау".into();
+        assert_eq!(
+            find_city(&kk, "ақтау").unwrap().id,
+            2,
+            "Kazakh name with Kazakh letters"
+        );
     }
 
     #[test]

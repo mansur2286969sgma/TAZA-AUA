@@ -222,6 +222,56 @@ async fn week_command_and_sunday_messages() {
     assert!(messages[0].1.contains("Караганда") && messages[0].1.contains("Астана"));
 }
 
+#[tokio::test]
+async fn kazakh_speaking_user_gets_everything_in_kazakh() {
+    let bot = bot().await;
+    const KK_CHAT: i64 = 77;
+    // Telegram reports language_code "kk" → the bot answers in Kazakh from the first message.
+    let reply = bot.handle(KK_CHAT, "/start", Some("kk")).await.unwrap();
+    assert!(reply.contains("Бұл — <b>Taza Aua</b>"), "{reply}");
+
+    let reply = bot.handle(KK_CHAT, "Қарағанды", None).await.unwrap();
+    assert!(
+        reply.contains("<b>Қарағанды</b>: AQI 180 — Зиянды"),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("км/сағ") && reply.contains("Түтін туралы хабарламалар"),
+        "{reply}"
+    );
+
+    set_aqi(&bot.pool, KARAGANDA, 60.0).await;
+    let reply = bot
+        .handle(KK_CHAT, "/subscribe Қарағанды", None)
+        .await
+        .unwrap();
+    assert!(
+        reply.contains("Қарағанды қаласына жазылым қосылды"),
+        "{reply}"
+    );
+    set_aqi(&bot.pool, KARAGANDA, 190.0).await;
+    let alerts = bot.pending_alerts().await.unwrap();
+    assert!(
+        alerts[0].1.contains("Қарағанды қаласында түтін"),
+        "{}",
+        alerts[0].1
+    );
+
+    let reply = bot.handle(KK_CHAT, "/week", None).await.unwrap();
+    assert!(reply.contains("📅 <b>Қарағанды</b>"), "{reply}");
+    let reply = bot.handle(KK_CHAT, "/list", None).await.unwrap();
+    assert!(reply.contains("Сіздің қалаларыңыз"), "{reply}");
+
+    // Switching languages works both ways.
+    let reply = bot.handle(CHAT, "/lang қазақша", None).await.unwrap();
+    assert!(reply.contains("Бұл — <b>Taza Aua</b>"), "{reply}");
+    let reply = bot.handle(CHAT, "/lang ru", None).await.unwrap();
+    assert!(
+        reply.contains("Это <b>Taza Aua</b>") && reply.contains("/lang kk — қазақша"),
+        "{reply}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // HTTP glue against a fake Telegram Bot API
 // ---------------------------------------------------------------------------
