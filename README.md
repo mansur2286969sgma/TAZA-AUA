@@ -13,6 +13,24 @@
 Зимой в Караганде, Темиртау, Астане и других городах с угольным отоплением стоит смог, а удобных данных мало.
 Taza Aua собирает их в одном месте и объясняет простым языком.
 
+![Страница города: AQI, прогноз с поправкой Taza Aua, ИИ-советник](docs/screenshots/city.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/smog-calendar.png" alt="Календарь смога"><br><sub>Календарь смога: AQI день × час</sub></td>
+    <td width="50%"><img src="docs/screenshots/forecast-accuracy.png" alt="Точность прогноза"><br><sub>Точность прогноза: CAMS против поправки Taza Aua</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/weekly.png" alt="Итоги недели"><br><sub>Итоги недели</sub></td>
+    <td><img src="docs/screenshots/compare.png" alt="Сравнение городов"><br><sub>Сравнение двух городов</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/mobile-kk.png" alt="Мобильная версия на казахском" width="260"><br><sub>Телефон, казахский язык</sub></td>
+  </tr>
+</table>
+
+<sub>Скриншоты сделаны на демо-данных из <code>tools/mock-open-meteo</code>, а не на реальных измерениях.</sub>
+
 ## Возможности
 
 **Карта и данные**
