@@ -1,7 +1,6 @@
 // Timestamps from the backend are UTC "YYYY-MM-DDTHH:MM". All display is in Kazakhstan time (UTC+5 by default).
 
-const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
-const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+import { t, type Lang } from "./i18n.ts";
 
 export function toLocal(ts: string, tzOffset = 5): Date {
   // Returned Date is shifted: read it ONLY with getUTC* methods.
@@ -15,26 +14,38 @@ export function timeLabel(ts: string, tzOffset = 5): string {
   return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
-export function dayLabel(ts: string, tzOffset = 5): string {
+export function dayLabel(ts: string, tzOffset = 5, lang: Lang = "ru"): string {
   const d = toLocal(ts, tzOffset);
-  return `${WEEKDAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  const dict = t(lang);
+  return lang === "en"
+    ? `${dict.weekdays[d.getUTCDay()]}, ${dict.months[d.getUTCMonth()]} ${d.getUTCDate()}`
+    : `${dict.weekdays[d.getUTCDay()]}, ${d.getUTCDate()} ${dict.months[d.getUTCMonth()]}`;
 }
 
-export function dateTimeLabel(ts: string, tzOffset = 5): string {
-  return `${dayLabel(ts, tzOffset)}, ${timeLabel(ts, tzOffset)}`;
+export function dateTimeLabel(ts: string, tzOffset = 5, lang: Lang = "ru"): string {
+  return `${dayLabel(ts, tzOffset, lang)}, ${timeLabel(ts, tzOffset)}`;
 }
 
-export function fmt(value: number | null | undefined, digits = 0): string {
+/** "YYYY-MM-DD" → "19 дек" / "Dec 19". */
+export function shortDate(date: string, lang: Lang = "ru"): string {
+  const [, m, d] = date.split("-").map(Number);
+  const months = t(lang).months;
+  return lang === "en" ? `${months[m - 1]} ${d}` : `${d} ${months[m - 1]}`;
+}
+
+export function fmt(value: number | null | undefined, digits = 0, lang: Lang = "ru"): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return value.toLocaleString("ru-RU", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+  return value.toLocaleString(lang === "en" ? "en-US" : "ru-RU", {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: 0,
+  });
 }
 
-export function changeLabel(change: number | null): { text: string; tone: "up" | "down" | "flat" } {
-  if (change === null) return { text: "нет данных за вчера", tone: "flat" };
-  if (Math.abs(change) < 3) return { text: "как вчера", tone: "flat" };
-  return change > 0
-    ? { text: `+${change} к вчерашнему`, tone: "up" }
-    : { text: `${change} к вчерашнему`, tone: "down" };
+export function changeLabel(change: number | null, lang: Lang = "ru"): { text: string; tone: "up" | "down" | "flat" } {
+  const c = t(lang).change;
+  if (change === null) return { text: c.none, tone: "flat" };
+  if (Math.abs(change) < 3) return { text: c.same, tone: "flat" };
+  return change > 0 ? { text: c.up(change), tone: "up" } : { text: c.down(change), tone: "down" };
 }
 
 /** US AQI scale for legends and charts. */

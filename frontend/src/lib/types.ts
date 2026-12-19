@@ -11,6 +11,7 @@ export interface City {
   name: string;
   nameEn: string;
   region: string;
+  regionEn: string;
   lat: number;
   lon: number;
   population: number;
@@ -76,7 +77,9 @@ export interface CityDetail {
 export interface RankingItem {
   slug: string;
   name: string;
+  nameEn: string;
   region: string;
+  regionEn: string;
   avgPm25: number | null;
   avgAqi: number | null;
   maxAqi: number | null;

@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { t, type Lang } from "@/lib/i18n";
 import type { Advice, Profile } from "@/lib/types";
 
-const PROFILES: { key: Profile; label: string; icon: string }[] = [
-  { key: "general", label: "Обычный", icon: "🙂" },
-  { key: "child", label: "С ребёнком", icon: "🧒" },
-  { key: "sensitive", label: "Астма / сердце", icon: "🫁" },
-  { key: "sport", label: "Спорт", icon: "🏃" },
-  { key: "elderly", label: "Пожилой", icon: "🧓" },
+const PROFILES: { key: Profile; icon: string }[] = [
+  { key: "general", icon: "🙂" },
+  { key: "child", icon: "🧒" },
+  { key: "sensitive", icon: "🫁" },
+  { key: "sport", icon: "🏃" },
+  { key: "elderly", icon: "🧓" },
 ];
 
-const SUGGESTIONS = ["Можно ли сегодня бегать на улице?", "Когда лучше проветрить квартиру?", "Нужен ли респиратор?"];
-
-export function Advisor({ slug, cityName }: { slug: string; cityName: string }) {
+export function Advisor({ slug, cityName, lang }: { slug: string; cityName: string; lang: Lang }) {
+  const dict = t(lang);
+  const a = dict.advisor;
   const [profile, setProfile] = useState<Profile>("general");
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<string | null>(null);
@@ -31,23 +32,24 @@ export function Advisor({ slug, cityName }: { slug: string; cityName: string }) 
         const response = await fetch(`/api/backend/cities/${slug}/advice`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ profile: p, question: q }),
+          body: JSON.stringify({ profile: p, question: q, lang }),
         });
         const body = await response.json();
-        if (!response.ok) throw new Error(body.error ?? "Ошибка сервера");
+        if (!response.ok) throw new Error(body.error ?? a.failed);
         setAdvice(body as Advice);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Не удалось получить совет");
+        setError(e instanceof Error ? e.message : a.failed);
       } finally {
         setLoading(false);
       }
     },
-    [slug],
+    [slug, lang, a.failed],
   );
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial advice for the default profile
-    ask("general", null);
+    ask(profile, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ask only when language/city changes
   }, [ask]);
 
   function pickProfile(p: Profile) {
@@ -66,18 +68,16 @@ export function Advisor({ slug, cityName }: { slug: string; cityName: string }) 
     <section className="card relative overflow-hidden p-5">
       <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-accent/10 blur-3xl" />
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-white">✨ ИИ-советник</h2>
+        <h2 className="text-lg font-semibold text-white">✨ {a.title}</h2>
         {advice && (
           <span
             className={`rounded-full px-2.5 py-1 text-[11px] ${advice.source === "ai" ? "bg-accent/15 text-accent" : "bg-white/5 text-muted"}`}
           >
-            {advice.source === "ai" ? `ИИ · ${advice.model}` : "по правилам"}
+            {advice.source === "ai" ? `${dict.ai.badge} · ${advice.model}` : dict.ai.rules}
           </span>
         )}
       </div>
-      <p className="mt-1 text-sm text-muted">
-        Советы для {cityName} с учётом текущего воздуха, прогноза и того, кто вы.
-      </p>
+      <p className="mt-1 text-sm text-muted">{a.subtitle(cityName)}</p>
 
       <div className="mt-4 flex flex-wrap gap-2">
         {PROFILES.map((p) => (
@@ -91,13 +91,17 @@ export function Advisor({ slug, cityName }: { slug: string; cityName: string }) 
                 : "border-line text-slate-300 hover:bg-white/5"
             }`}
           >
-            {p.icon} {p.label}
+            {p.icon} {a.profiles[p.key]}
           </button>
         ))}
       </div>
 
       <div className="mt-4 min-h-[120px] rounded-xl border border-line bg-panel-2/70 p-4">
-        {asked && <div className="mb-2 text-xs text-muted">Вопрос: «{asked}»</div>}
+        {asked && (
+          <div className="mb-2 text-xs text-muted">
+            {a.question}: «{asked}»
+          </div>
+        )}
         {loading ? (
           <div className="space-y-2">
             {[80, 95, 70].map((w) => (
@@ -127,7 +131,7 @@ export function Advisor({ slug, cityName }: { slug: string; cityName: string }) 
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           maxLength={300}
-          placeholder="Спросите что-нибудь о воздухе…"
+          placeholder={a.placeholder}
           className="w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent/60"
         />
         <button
@@ -135,11 +139,11 @@ export function Advisor({ slug, cityName }: { slug: string; cityName: string }) 
           disabled={loading || !question.trim()}
           className="shrink-0 rounded-lg bg-accent px-4 text-sm font-medium text-ink transition hover:brightness-110 disabled:opacity-40"
         >
-          Спросить
+          {a.ask}
         </button>
       </form>
       <div className="mt-2 flex flex-wrap gap-2">
-        {SUGGESTIONS.map((s) => (
+        {a.suggestions.map((s) => (
           <button
             key={s}
             onClick={() => submit(s)}
@@ -150,9 +154,7 @@ export function Advisor({ slug, cityName }: { slug: string; cityName: string }) 
           </button>
         ))}
       </div>
-      <p className="mt-4 text-[11px] text-muted">
-        Общие рекомендации, не медицинская консультация. При плохом самочувствии обратитесь к врачу.
-      </p>
+      <p className="mt-4 text-[11px] text-muted">{a.disclaimer}</p>
     </section>
   );
 }

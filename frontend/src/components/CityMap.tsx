@@ -6,19 +6,21 @@ import { useEffect, useRef } from "react";
 import type { Map as LeafletMap, Marker } from "leaflet";
 
 import { colorForAqi, fmt, inkForAqi } from "@/lib/format";
+import { cityName, regionName, t, type Lang } from "@/lib/i18n";
 import type { CityCard } from "@/lib/types";
 
 interface Props {
   cities: CityCard[];
   selected: string | null;
   onSelect: (slug: string) => void;
+  lang: Lang;
 }
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-export function CityMap({ cities, selected, onSelect }: Props) {
+export function CityMap({ cities, selected, onSelect, lang }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const markersRef = useRef<Map<string, Marker>>(new Map());
@@ -53,15 +55,17 @@ export function CityMap({ cities, selected, onSelect }: Props) {
           iconSize: [size, size],
           iconAnchor: [size / 2, size / 2],
         });
+        const dict = t(lang);
+        const name = cityName(c, lang);
         const popup = `
           <div style="min-width:180px">
-            <div style="font-weight:600;font-size:14px">${escapeHtml(c.name)}</div>
-            <div style="color:#8a9bbd;font-size:12px;margin-bottom:6px">${escapeHtml(c.region)}</div>
-            <div>AQI <b>${aqi === null ? "—" : Math.round(aqi)}</b> · ${escapeHtml(c.current?.category.label ?? "нет данных")}</div>
-            <div style="font-size:12px;color:#cbd5e1">PM2.5: ${fmt(c.current?.pm25, 1)} мкг/м³</div>
-            <a href="/city/${c.slug}" style="display:inline-block;margin-top:8px;color:#5eead4">Подробнее →</a>
+            <div style="font-weight:600;font-size:14px">${escapeHtml(name)}</div>
+            <div style="color:#8a9bbd;font-size:12px;margin-bottom:6px">${escapeHtml(regionName(c, lang))}</div>
+            <div>AQI <b>${aqi === null ? "—" : Math.round(aqi)}</b> · ${escapeHtml(c.current ? dict.levels[c.current.category.key] : dict.noData)}</div>
+            <div style="font-size:12px;color:#cbd5e1">PM2.5: ${fmt(c.current?.pm25, 1, lang)} ${dict.units.ugm3}</div>
+            <a href="/city/${c.slug}" style="display:inline-block;margin-top:8px;color:#5eead4">${dict.home.more}</a>
           </div>`;
-        const marker = L.marker([c.lat, c.lon], { icon, title: c.name, riseOnHover: true })
+        const marker = L.marker([c.lat, c.lon], { icon, title: name, riseOnHover: true })
           .bindPopup(popup)
           .on("click", () => onSelectRef.current(c.slug))
           .addTo(map);
@@ -74,7 +78,7 @@ export function CityMap({ cities, selected, onSelect }: Props) {
       mapRef.current = null;
       markers.clear();
     };
-  }, [cities]);
+  }, [cities, lang]);
 
   // Fly to the city picked in the list.
   useEffect(() => {

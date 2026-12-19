@@ -26,3 +26,11 @@ test("fmt handles empty values", () => {
   assert.equal(fmt(null), "—");
   assert.equal(fmt(12.345, 1), "12,3");
 });
+
+test("English labels", async () => {
+  const { dayLabel, changeLabel, shortDate } = await import("../src/lib/format.ts");
+  assert.equal(dayLabel("2026-12-18T20:00", 5, "en"), "Sat, Dec 19");
+  assert.equal(changeLabel(15, "en").text, "+15 vs yesterday");
+  assert.equal(shortDate("2026-12-01", "en"), "Dec 1");
+  assert.equal(shortDate("2026-12-01"), "1 дек");
+});

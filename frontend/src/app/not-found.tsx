@@ -1,5 +1,8 @@
 import { ErrorState } from "@/components/ErrorState";
+import { t } from "@/lib/i18n";
+import { getLang } from "@/lib/lang";
 
-export default function NotFound() {
-  return <ErrorState title="Страница не найдена" message="Такой страницы нет. Вернитесь на карту." />;
+export default async function NotFound() {
+  const dict = t(await getLang());
+  return <ErrorState title={dict.errors.notFoundTitle} message={dict.errors.notFound} />;
 }

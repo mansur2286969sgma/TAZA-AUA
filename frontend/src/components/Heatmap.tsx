@@ -1,15 +1,13 @@
-import { colorForAqi, fmt } from "@/lib/format";
+import { colorForAqi, fmt, shortDate } from "@/lib/format";
+import { t, type Lang } from "@/lib/i18n";
 
-const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
-
-function dateLabel(date: string) {
-  const [, m, d] = date.split("-").map(Number);
-  return `${d} ${MONTHS[m - 1]}`;
-}
+import { RichText } from "./RichText";
 
 /** Day × hour AQI grid ("smog calendar") for the last 30 days, local time. */
-export function Heatmap({ days }: { days: { date: string; hours: (number | null)[] }[] }) {
-  if (days.length === 0) return <p className="text-sm text-muted">Пока мало данных.</p>;
+export function Heatmap({ days, lang }: { days: { date: string; hours: (number | null)[] }[]; lang: Lang }) {
+  const dict = t(lang);
+  const dateLabel = (date: string) => shortDate(date, lang);
+  if (days.length === 0) return <p className="text-sm text-muted">{dict.chart.fewData}</p>;
 
   const averages = days.map((d) => {
     const values = d.hours.filter((v): v is number => v !== null);
@@ -30,7 +28,7 @@ export function Heatmap({ days }: { days: { date: string; hours: (number | null)
                 {h % 3 === 0 ? String(h).padStart(2, "0") : ""}
               </span>
             ))}
-            <span className="text-right">ср.</span>
+            <span className="text-right">{dict.chart.avg}</span>
           </div>
           {days.map((day, i) => (
             <div key={day.date} className="grid grid-cols-[56px_repeat(24,minmax(0,1fr))_44px] items-center gap-[3px]">
@@ -55,9 +53,14 @@ export function Heatmap({ days }: { days: { date: string; hours: (number | null)
       </div>
       {worst && best && (
         <p className="mt-3 text-sm text-muted">
-          Самый грязный день — <b className="text-white">{dateLabel(worst.date)}</b> (средний AQI {fmt(worst.avg)}),
-          самый чистый — <b className="text-white">{dateLabel(best.date)}</b> (AQI {fmt(best.avg)}). Наведите на клетку,
-          чтобы увидеть значение.
+          <RichText
+            parts={dict.chart.heatSummary(
+              dateLabel(worst.date),
+              fmt(worst.avg, 0, lang),
+              dateLabel(best.date),
+              fmt(best.avg, 0, lang),
+            )}
+          />
         </p>
       )}
     </div>

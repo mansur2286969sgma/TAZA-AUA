@@ -12,6 +12,8 @@ import { ProfileChart } from "@/components/ProfileChart";
 import { TimelineChart } from "@/components/TimelineChart";
 import { BackendError, getCity } from "@/lib/api";
 import { changeLabel, dateTimeLabel, fmt, timeLabel } from "@/lib/format";
+import { cityName, regionName, t } from "@/lib/i18n";
+import { getLang } from "@/lib/lang";
 import type { CityDetail } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -20,40 +22,47 @@ type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
+  const lang = await getLang();
   try {
     const d = await getCity(slug);
-    return { title: `${d.city.name}: качество воздуха — Taza Aua` };
+    const name = cityName(d.city, lang);
+    return { title: lang === "en" ? `${name}: air quality — Taza Aua` : `${name}: качество воздуха — Taza Aua` };
   } catch {
-    return { title: "Город — Taza Aua" };
+    return { title: "Taza Aua" };
   }
 }
 
 export default async function CityPage({ params }: Props) {
   const { slug } = await params;
+  const lang = await getLang();
+  const dict = t(lang);
+  const c = dict.city;
   let d: CityDetail;
   try {
     d = await getCity(slug);
   } catch (e) {
     if (e instanceof BackendError && e.status === 404) notFound();
-    return <ErrorState title="Нет связи с сервером" message={e instanceof Error ? e.message : "Неизвестная ошибка"} />;
+    return <ErrorState title={dict.errors.offlineTitle} message={dict.errors.offline} />;
   }
 
   const tz = d.tzOffsetHours;
   const cur = d.current;
-  const change = changeLabel(d.change24h);
+  const change = changeLabel(d.change24h, lang);
   const s = d.stats;
+  const name = cityName(d.city, lang);
+  const ug = dict.units.ugm3;
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <Link href="/" className="text-sm text-muted hover:text-white">
-          ← все города
+          {c.back}
         </Link>
         <a
           href={`/api/backend/cities/${d.city.slug}/export.csv?days=30`}
           className="rounded-lg border border-line px-3 py-1.5 text-xs text-slate-300 transition hover:border-accent/50 hover:text-white"
         >
-          ⬇ Скачать CSV за 30 дней
+          {c.csv}
         </a>
       </div>
 
@@ -61,10 +70,10 @@ export default async function CityPage({ params }: Props) {
         <div className="flex items-center gap-6">
           <AqiBadge aqi={cur?.aqi} size="lg" />
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-white">{d.city.name}</h1>
-            <div className="text-sm text-muted">{d.city.region}</div>
+            <h1 className="text-3xl font-semibold tracking-tight text-white">{name}</h1>
+            <div className="text-sm text-muted">{regionName(d.city, lang)}</div>
             <div className="mt-3 text-xl font-medium" style={{ color: cur?.category.color }}>
-              {cur?.category.label ?? "нет данных"}
+              {cur ? dict.levels[cur.category.key] : dict.noData}
             </div>
             <div
               className={`text-sm ${change.tone === "up" ? "text-rose-400" : change.tone === "down" ? "text-emerald-400" : "text-muted"}`}
@@ -74,13 +83,13 @@ export default async function CityPage({ params }: Props) {
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3 self-center sm:grid-cols-4">
-          <Fact label="Температура" value={cur?.temperature != null ? `${fmt(cur.temperature)}°C` : "—"} />
-          <Fact label="Ветер" value={cur?.windSpeed != null ? `${fmt(cur.windSpeed)} км/ч` : "—"} />
+          <Fact label={c.temperature} value={cur?.temperature != null ? `${fmt(cur.temperature, 0, lang)}°C` : "—"} />
           <Fact
-            label="Следующие 24 ч"
-            value={s.next24hAqiMin != null ? `AQI ${s.next24hAqiMin}–${s.next24hAqiMax}` : "—"}
+            label={c.wind}
+            value={cur?.windSpeed != null ? `${fmt(cur.windSpeed, 0, lang)} ${dict.units.kmh}` : "—"}
           />
-          <Fact label="Данные на" value={cur ? timeLabel(cur.ts, tz) : "—"} />
+          <Fact label={c.next24} value={s.next24hAqiMin != null ? `AQI ${s.next24hAqiMin}–${s.next24hAqiMax}` : "—"} />
+          <Fact label={c.dataAt} value={cur ? timeLabel(cur.ts, tz) : "—"} />
         </div>
       </section>
 
@@ -88,65 +97,58 @@ export default async function CityPage({ params }: Props) {
         <div className="min-w-0 space-y-5">
           <section className="card p-5">
             <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-              <h2 className="text-lg font-semibold text-white">AQI: последние 7 дней и прогноз на 4 дня</h2>
-              <Legend compact />
+              <h2 className="text-lg font-semibold text-white">{c.timeline}</h2>
+              <Legend compact lang={lang} />
             </div>
-            <TimelineChart series={d.series} tz={tz} />
+            <TimelineChart series={d.series} tz={tz} lang={lang} />
           </section>
 
           {cur && (
             <section className="card p-5">
-              <h2 className="mb-3 text-lg font-semibold text-white">Что в воздухе сейчас</h2>
-              <Pollutants current={cur} />
+              <h2 className="mb-3 text-lg font-semibold text-white">{c.nowInAir}</h2>
+              <Pollutants current={cur} lang={lang} />
             </section>
           )}
 
           <section className="card p-5">
-            <h2 className="text-lg font-semibold text-white">Календарь смога</h2>
-            <p className="mb-3 text-sm text-muted">AQI по часам за последние 30 дней (местное время).</p>
-            <Heatmap days={d.heatmap.slice(-30)} />
+            <h2 className="text-lg font-semibold text-white">{c.calendar}</h2>
+            <p className="mb-3 text-sm text-muted">{c.calendarHint}</p>
+            <Heatmap days={d.heatmap.slice(-30)} lang={lang} />
           </section>
 
           <section className="card p-5">
-            <h2 className="text-lg font-semibold text-white">Когда воздух хуже всего</h2>
-            <p className="mb-3 text-sm text-muted">
-              Средний PM2.5 по часам суток за последние 30 дней (местное время).
-            </p>
-            <ProfileChart profile={d.hourlyProfile} />
+            <h2 className="text-lg font-semibold text-white">{c.worstHours}</h2>
+            <p className="mb-3 text-sm text-muted">{c.worstHoursHint}</p>
+            <ProfileChart profile={d.hourlyProfile} lang={lang} />
           </section>
         </div>
 
         <div className="min-w-0 space-y-5">
-          <Advisor slug={d.city.slug} cityName={d.city.name} />
+          <Advisor key={lang} slug={d.city.slug} cityName={name} lang={lang} />
 
           {d.bestWindow && (
             <section className="card p-5">
-              <div className="text-xs uppercase tracking-wider text-muted">Лучшее время для прогулки</div>
+              <div className="text-xs uppercase tracking-wider text-muted">{c.bestTime}</div>
               <div className="mt-1 text-3xl font-semibold text-white">
                 {timeLabel(d.bestWindow.from, tz)}–{timeLabel(d.bestWindow.to, tz)}
               </div>
               <div className="mt-1 text-sm" style={{ color: d.bestWindow.category.color }}>
-                AQI ≈ {d.bestWindow.avgAqi} · {d.bestWindow.category.label}
+                AQI ≈ {d.bestWindow.avgAqi} · {dict.levels[d.bestWindow.category.key]}
               </div>
-              <p className="mt-2 text-xs text-muted">
-                Самые чистые 2 часа в ближайшие сутки (с 07:00 до 22:00) по прогнозу.
-              </p>
+              <p className="mt-2 text-xs text-muted">{c.bestTimeHint}</p>
             </section>
           )}
 
           <section className="card grid grid-cols-2 gap-4 p-5">
-            <Fact label="PM2.5 за 24 ч" value={`${fmt(s.pm25Avg24h, 1)} мкг/м³`} />
-            <Fact label="PM2.5 за 7 дней" value={`${fmt(s.pm25Avg7d, 1)} мкг/м³`} />
-            <Fact label="PM2.5 за 30 дней" value={`${fmt(s.pm25Avg30d, 1)} мкг/м³`} />
-            <Fact
-              label="Дней выше нормы ВОЗ"
-              value={s.daysWithData30d ? `${s.whoDaysExceeded30d} из ${s.daysWithData30d}` : "—"}
-            />
+            <Fact label={c.pm24} value={`${fmt(s.pm25Avg24h, 1, lang)} ${ug}`} />
+            <Fact label={c.pm7} value={`${fmt(s.pm25Avg7d, 1, lang)} ${ug}`} />
+            <Fact label={c.pm30} value={`${fmt(s.pm25Avg30d, 1, lang)} ${ug}`} />
+            <Fact label={c.whoDays} value={s.daysWithData30d ? c.of(s.whoDaysExceeded30d, s.daysWithData30d) : "—"} />
             {s.worst7d && (
               <div className="col-span-2 rounded-xl bg-white/5 p-3 text-sm">
-                <span className="text-muted">Худший час недели: </span>
+                <span className="text-muted">{c.worstHour}</span>
                 <b className="text-white">AQI {s.worst7d.aqi}</b>
-                <span className="text-muted"> · {dateTimeLabel(s.worst7d.ts, tz)}</span>
+                <span className="text-muted"> · {dateTimeLabel(s.worst7d.ts, tz, lang)}</span>
               </div>
             )}
           </section>

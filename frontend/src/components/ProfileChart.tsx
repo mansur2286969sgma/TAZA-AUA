@@ -1,4 +1,7 @@
 import { fmt } from "@/lib/format";
+import { t, type Lang } from "@/lib/i18n";
+
+import { RichText } from "./RichText";
 
 const W = 900;
 const H = 200;
@@ -6,7 +9,8 @@ const PAD = { left: 38, right: 10, top: 14, bottom: 26 };
 const WHO = 15;
 
 /** Average PM2.5 by local hour over the last 30 days. */
-export function ProfileChart({ profile }: { profile: (number | null)[] }) {
+export function ProfileChart({ profile, lang }: { profile: (number | null)[]; lang: Lang }) {
+  const dict = t(lang);
   const values = profile.map((v) => v ?? 0);
   const max = Math.max(WHO * 1.5, ...values) * 1.1;
   const innerW = W - PAD.left - PAD.right;
@@ -23,7 +27,7 @@ export function ProfileChart({ profile }: { profile: (number | null)[] }) {
           viewBox={`0 0 ${W} ${H}`}
           className="w-full min-w-[640px]"
           role="img"
-          aria-label="Средний PM2.5 по часам суток"
+          aria-label={dict.city.worstHoursHint}
         >
           {profile.map((v, h) => {
             if (v === null) return null;
@@ -54,7 +58,7 @@ export function ProfileChart({ profile }: { profile: (number | null)[] }) {
           })}
           <line x1={PAD.left} x2={W - PAD.right} y1={y(WHO)} y2={y(WHO)} stroke="#5eead4" strokeDasharray="5 4" />
           <text x={W - PAD.right} y={y(WHO) - 5} textAnchor="end" fontSize="10" fill="#5eead4">
-            норма ВОЗ (сутки) 15 мкг/м³
+            {dict.chart.whoLine}
           </text>
           {Array.from({ length: 24 }, (_, h) =>
             h % 3 === 0 ? (
@@ -74,9 +78,9 @@ export function ProfileChart({ profile }: { profile: (number | null)[] }) {
       </div>
       {values.some((v) => v > 0) && (
         <p className="mt-2 text-sm text-muted">
-          Пик загрязнения обычно около <b className="text-white">{String(peak).padStart(2, "0")}:00</b>, чище всего
-          около <b className="text-white">{String(low).padStart(2, "0")}:00</b>. В отопительный сезон вечерний пик часто
-          связан с печным отоплением и безветрием.
+          <RichText
+            parts={dict.chart.peak(`${String(peak).padStart(2, "0")}:00`, `${String(low).padStart(2, "0")}:00`)}
+          />
         </p>
       )}
     </div>

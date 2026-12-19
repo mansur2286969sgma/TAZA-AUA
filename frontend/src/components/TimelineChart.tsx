@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 
 import { colorForAqi, dateTimeLabel, dayLabel, fmt, toLocal } from "@/lib/format";
+import { t, type Lang } from "@/lib/i18n";
 import type { Point } from "@/lib/types";
 
 const W = 900;
@@ -10,11 +11,12 @@ const H = 260;
 const PAD = { left: 38, right: 10, top: 12, bottom: 30 };
 const THRESHOLDS = [50, 100, 150, 200, 300];
 
-export function TimelineChart({ series, tz }: { series: Point[]; tz: number }) {
+export function TimelineChart({ series, tz, lang }: { series: Point[]; tz: number; lang: Lang }) {
+  const dict = t(lang);
   const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
 
-  if (series.length === 0) return <p className="text-sm text-muted">Нет данных для графика.</p>;
+  if (series.length === 0) return <p className="text-sm text-muted">{dict.chart.empty}</p>;
 
   const maxAqi = Math.max(...series.map((p) => p.aqi ?? 0));
   const yMax = Math.max(150, Math.ceil((maxAqi * 1.1) / 50) * 50);
@@ -45,7 +47,7 @@ export function TimelineChart({ series, tz }: { series: Point[]; tz: number }) {
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
           role="img"
-          aria-label="AQI за неделю и прогноз"
+          aria-label={dict.city.timeline}
         >
           {THRESHOLDS.filter((t) => t < yMax).map((t) => (
             <g key={t}>
@@ -59,7 +61,7 @@ export function TimelineChart({ series, tz }: { series: Point[]; tz: number }) {
             <g key={i}>
               <line x1={x(i)} x2={x(i)} y1={PAD.top} y2={H - PAD.bottom} stroke="#1b2742" />
               <text x={x(i) + 12 * step} y={H - 10} textAnchor="middle" fontSize="10" fill="#8a9bbd">
-                {dayLabel(series[i].ts, tz)}
+                {dayLabel(series[i].ts, tz, lang)}
               </text>
             </g>
           ))}
@@ -88,7 +90,7 @@ export function TimelineChart({ series, tz }: { series: Point[]; tz: number }) {
                 strokeWidth="1.5"
               />
               <text x={x(nowIndex) + 5} y={PAD.top + 6} fontSize="10" fill="#5eead4">
-                прогноз →
+                {dict.chart.forecastArrow}
               </text>
             </g>
           )}
@@ -111,11 +113,12 @@ export function TimelineChart({ series, tz }: { series: Point[]; tz: number }) {
               transform: hover > series.length * 0.7 ? "translateX(-105%)" : "translateX(8px)",
             }}
           >
-            <div className="font-medium text-white">{dateTimeLabel(hp.ts, tz)}</div>
+            <div className="font-medium text-white">{dateTimeLabel(hp.ts, tz, lang)}</div>
             <div className="mt-0.5">
-              AQI <b style={{ color: colorForAqi(hp.aqi) }}>{fmt(hp.aqi)}</b> · PM2.5 {fmt(hp.pm25, 1)} мкг/м³
+              AQI <b style={{ color: colorForAqi(hp.aqi) }}>{fmt(hp.aqi)}</b> · PM2.5 {fmt(hp.pm25, 1, lang)}{" "}
+              {dict.units.ugm3}
             </div>
-            {hp.forecast && <div className="text-accent">прогноз</div>}
+            {hp.forecast && <div className="text-accent">{dict.chart.forecast}</div>}
           </div>
         )}
       </div>
