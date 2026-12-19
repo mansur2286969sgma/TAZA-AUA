@@ -3,13 +3,23 @@ import { backendUrl } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
+/** Passes the visitor's address on, so the backend can rate-limit AI requests per client. */
+function forwardHeaders(request: Request): HeadersInit {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  // Caddy sets X-Forwarded-For to the real client address (incoming values from clients are not trusted).
+  const client =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim();
+  if (client) headers["x-client-ip"] = client;
+  return headers;
+}
+
 async function forward(request: Request, path: string[]) {
   const search = new URL(request.url).search;
   const target = `${backendUrl}/${path.map(encodeURIComponent).join("/")}${search}`;
   try {
     const response = await fetch(target, {
       method: request.method,
-      headers: { "content-type": "application/json" },
+      headers: forwardHeaders(request),
       body: request.method === "GET" ? undefined : await request.text(),
       cache: "no-store",
       signal: AbortSignal.timeout(120_000),

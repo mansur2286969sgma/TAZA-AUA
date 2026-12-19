@@ -16,6 +16,7 @@ services:
       AI_API_KEY: "${AI_API_KEY:-}"
       AI_MODEL: "${AI_MODEL:-}"
       AI_MAX_PER_MINUTE: "${AI_MAX_PER_MINUTE:-20}"
+      AI_MAX_PER_CLIENT_PER_MINUTE: "${AI_MAX_PER_CLIENT_PER_MINUTE:-6}"
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       SITE_URL: "${SITE_URL:-}"
       RUST_LOG: "info"
