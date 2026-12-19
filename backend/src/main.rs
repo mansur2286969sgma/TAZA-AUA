@@ -22,7 +22,10 @@ async fn main() -> anyhow::Result<()> {
         Some(ai) => tracing::info!(model = %ai.model, url = %ai.base_url, "AI advisor enabled"),
         None => tracing::warn!("AI_BASE_URL/AI_MODEL not set — advisor works in rule-based mode"),
     }
-    let advisor = Arc::new(Advisor::new(cfg.ai.clone(), cfg.ai_max_per_minute)?);
+    let advisor = Arc::new(
+        Advisor::new(cfg.ai.clone(), cfg.ai_max_per_minute)?
+            .with_client_limit(cfg.ai_max_per_client),
+    );
 
     let collected = Arc::new(Notify::new());
     let bot_username = match &cfg.telegram_token {

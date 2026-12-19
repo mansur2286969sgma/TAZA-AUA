@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -402,8 +402,18 @@ struct AdviceRequest {
     question: Option<String>,
 }
 
+/// Client address forwarded by the frontend proxy (from Caddy's X-Forwarded-For).
+fn client_id(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("x-client-ip")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().chars().take(64).collect::<String>())
+        .filter(|v| !v.is_empty())
+}
+
 async fn advice(
     State(s): State<AppState>,
+    headers: HeaderMap,
     Path(slug): Path<String>,
     Json(req): Json<AdviceRequest>,
 ) -> ApiResult<Json<crate::ai::Advice>> {
@@ -433,7 +443,15 @@ async fn advice(
         .is_none()
         .then(|| format!("{}:{profile:?}:{lang:?}:{now}", city.slug));
     Ok(Json(
-        s.advisor.advise(&ctx, profile, question, cache_key).await,
+        s.advisor
+            .advise(
+                &ctx,
+                profile,
+                question,
+                cache_key,
+                client_id(&headers).as_deref(),
+            )
+            .await,
     ))
 }
 

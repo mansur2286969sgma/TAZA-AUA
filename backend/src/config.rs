@@ -11,6 +11,7 @@ pub struct Config {
     pub tz_offset_hours: i64,
     pub ai: Option<AiConfig>,
     pub ai_max_per_minute: usize,
+    pub ai_max_per_client: usize,
     pub telegram_token: Option<String>,
     pub telegram_api_url: String,
     /// Public site address, used for links in Telegram messages.
@@ -58,6 +59,11 @@ impl Config {
             tz_offset_hours: parse("TZ_OFFSET_HOURS", 5i64),
             ai,
             ai_max_per_minute: parse("AI_MAX_PER_MINUTE", 20usize).max(1),
+            ai_max_per_client: parse(
+                "AI_MAX_PER_CLIENT_PER_MINUTE",
+                crate::ai::DEFAULT_MAX_PER_CLIENT,
+            )
+            .max(1),
             telegram_token: var("TELEGRAM_BOT_TOKEN"),
             telegram_api_url: var("TELEGRAM_API_URL")
                 .unwrap_or_else(|| "https://api.telegram.org".into()),

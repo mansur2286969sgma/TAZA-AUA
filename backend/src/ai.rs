@@ -128,10 +128,22 @@ pub fn clean_answer(raw: &str) -> String {
     text.replace("**", "").trim().to_owned()
 }
 
+/// Default AI requests per client per minute (questions and profile switches; cached answers are free).
+pub const DEFAULT_MAX_PER_CLIENT: usize = 6;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Limited {
+    Client,
+    Global,
+}
+
 pub struct Advisor {
     llm: Option<Llm>,
     max_per_minute: usize,
     recent: Mutex<VecDeque<Instant>>,
+    /// Per-client limit so one visitor cannot burn the whole API quota.
+    max_per_client: usize,
+    per_client: Mutex<HashMap<String, VecDeque<Instant>>>,
     cache: Mutex<HashMap<String, Advice>>,
 }
 
@@ -151,6 +163,8 @@ impl Advisor {
             llm,
             max_per_minute,
             recent: Mutex::new(VecDeque::new()),
+            max_per_client: DEFAULT_MAX_PER_CLIENT,
+            per_client: Mutex::new(HashMap::new()),
             cache: Mutex::new(HashMap::new()),
         })
     }
@@ -159,29 +173,58 @@ impl Advisor {
         self.llm.as_ref().map(|l| l.cfg.model.as_str())
     }
 
-    async fn take_slot(&self) -> bool {
-        let mut recent = self.recent.lock().await;
-        let now = Instant::now();
-        while recent
-            .front()
-            .is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60))
-        {
-            recent.pop_front();
-        }
-        if recent.len() >= self.max_per_minute {
-            return false;
-        }
-        recent.push_back(now);
-        true
+    pub fn with_client_limit(mut self, max_per_client: usize) -> Self {
+        self.max_per_client = max_per_client.max(1);
+        self
     }
 
-    /// `cache_key` is set for questionless requests: same city + profile + hour → same advice.
+    /// Takes a slot from the per-client and the global one-minute windows (both must have room).
+    async fn take_slot(&self, client: Option<&str>) -> Result<(), Limited> {
+        fn prune(window: &mut VecDeque<Instant>, now: Instant) {
+            while window
+                .front()
+                .is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60))
+            {
+                window.pop_front();
+            }
+        }
+        let now = Instant::now();
+        let mut per_client = self.per_client.lock().await;
+        if let Some(client) = client {
+            let window = per_client.entry(client.to_owned()).or_default();
+            prune(window, now);
+            if window.len() >= self.max_per_client {
+                return Err(Limited::Client);
+            }
+        }
+        let mut recent = self.recent.lock().await;
+        prune(&mut recent, now);
+        if recent.len() >= self.max_per_minute {
+            return Err(Limited::Global);
+        }
+        recent.push_back(now);
+        if let Some(client) = client {
+            per_client
+                .entry(client.to_owned())
+                .or_default()
+                .push_back(now);
+        }
+        if per_client.len() > 10_000 {
+            per_client.retain(|_, w| {
+                prune(w, now);
+                !w.is_empty()
+            });
+        }
+        Ok(())
+    }
+
     pub async fn advise(
         &self,
         ctx: &AdviceContext,
         profile: Profile,
         question: Option<&str>,
         cache_key: Option<String>,
+        client: Option<&str>,
     ) -> Advice {
         if let Some(key) = &cache_key
             && let Some(hit) = self.cache.lock().await.get(key)
@@ -200,19 +243,18 @@ impl Advisor {
             });
             return rules_advice(ctx, profile, note);
         };
-        if !self.take_slot().await {
-            return rules_advice(
-                ctx,
-                profile,
-                Some(
-                    ctx.lang
-                        .pick(
-                            "Слишком много запросов к ИИ — показан ответ по правилам.",
-                            "Too many AI requests — showing a rule-based answer.",
-                        )
-                        .into(),
+        if let Err(limit) = self.take_slot(client).await {
+            let note = match limit {
+                Limited::Client => ctx.lang.pick(
+                    "Слишком много вопросов подряд — подождите минуту. Пока ответ по правилам.",
+                    "Too many questions in a row — wait a minute. Rule-based answer for now.",
                 ),
-            );
+                Limited::Global => ctx.lang.pick(
+                    "Слишком много запросов к ИИ — показан ответ по правилам.",
+                    "Too many AI requests — showing a rule-based answer.",
+                ),
+            };
+            return rules_advice(ctx, profile, Some(note.into()));
         }
 
         let question =
@@ -286,7 +328,7 @@ impl Advisor {
         let Some(llm) = &self.llm else {
             return rules(None);
         };
-        if !self.take_slot().await {
+        if self.take_slot(None).await.is_err() {
             return rules(Some(
                 lang.pick(
                     "Слишком много запросов к ИИ — сводка по правилам.",
@@ -572,6 +614,85 @@ mod tests {
         );
     }
 
+    async fn fake_llm() -> AiConfig {
+        let app = axum::Router::new().fallback(|| async {
+            axum::Json(serde_json::json!({"choices": [{"message": {"content": "<think>x</think>• Совет ИИ"}}]}))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        AiConfig {
+            base_url: url,
+            api_key: None,
+            model: "fake".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn per_client_limit_protects_the_quota() {
+        let advisor = Advisor::new(Some(fake_llm().await), 100)
+            .unwrap()
+            .with_client_limit(2);
+        let c = ctx(Some(120.0));
+        for _ in 0..2 {
+            let a = advisor
+                .advise(&c, Profile::General, Some("?"), None, Some("1.2.3.4"))
+                .await;
+            assert_eq!(a.source, "ai");
+            assert_eq!(a.text, "• Совет ИИ", "think block stripped");
+        }
+        let limited = advisor
+            .advise(&c, Profile::General, Some("?"), None, Some("1.2.3.4"))
+            .await;
+        assert_eq!(limited.source, "rules");
+        assert!(limited.note.unwrap().contains("подряд"));
+        // Another visitor is not affected.
+        let other = advisor
+            .advise(&c, Profile::General, Some("?"), None, Some("5.6.7.8"))
+            .await;
+        assert_eq!(other.source, "ai");
+    }
+
+    #[tokio::test]
+    async fn cached_answers_do_not_use_the_limit() {
+        let advisor = Advisor::new(Some(fake_llm().await), 100)
+            .unwrap()
+            .with_client_limit(1);
+        let c = ctx(Some(120.0));
+        for _ in 0..5 {
+            let a = advisor
+                .advise(&c, Profile::Child, None, Some("k".into()), Some("1.2.3.4"))
+                .await;
+            assert_eq!(a.source, "ai");
+        }
+    }
+
+    #[tokio::test]
+    async fn global_limit_still_applies() {
+        let advisor = Advisor::new(Some(fake_llm().await), 2)
+            .unwrap()
+            .with_client_limit(10);
+        let c = ctx(Some(120.0));
+        for ip in ["a", "b"] {
+            assert_eq!(
+                advisor
+                    .advise(&c, Profile::General, Some("?"), None, Some(ip))
+                    .await
+                    .source,
+                "ai"
+            );
+        }
+        let limited = advisor
+            .advise(&c, Profile::General, Some("?"), None, Some("c"))
+            .await;
+        assert!(
+            limited
+                .note
+                .unwrap()
+                .contains("Слишком много запросов к ИИ")
+        );
+    }
+
     #[tokio::test]
     async fn without_ai_returns_rules_and_explains_question() {
         let advisor = Advisor::new(None, 5).unwrap();
@@ -580,6 +701,7 @@ mod tests {
                 &ctx(Some(40.0)),
                 Profile::Sport,
                 Some("Можно бегать?"),
+                None,
                 None,
             )
             .await;
