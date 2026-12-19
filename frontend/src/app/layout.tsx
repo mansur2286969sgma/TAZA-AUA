@@ -68,7 +68,19 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           </div>
         </header>
         <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
-        <footer className="mx-auto max-w-7xl px-4 pb-8 pt-4 text-xs text-muted">{dict.footer}</footer>
+        <footer className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 pb-8 pt-4 text-xs text-muted">
+          <span>{dict.footer}</span>
+          <span className="flex gap-3">
+            {/* Proxied backend HTML (Swagger UI), not a Next.js page — a full page load is intended. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+            <a href="/api/backend/docs" className="hover:text-white">
+              API
+            </a>
+            <a href="https://github.com/mansur2286969sgma/TAZA-AUA" className="hover:text-white">
+              GitHub
+            </a>
+          </span>
+        </footer>
       </body>
     </html>
   );
