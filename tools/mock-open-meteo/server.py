@@ -62,10 +62,19 @@ def hours_range(past_days: int, forecast_days: int):
     return [start + timedelta(hours=i) for i in range((past_days + forecast_days) * 24)]
 
 
+def forecast_error(lat: float, t: datetime, now: datetime) -> float:
+    """Forecasts drift from what later "happens": the further ahead, the bigger the error."""
+    lead = (t - now).total_seconds() / 3600
+    if lead <= 0:
+        return 1.0
+    return 1 + min(lead, 96) * 0.006 * math.sin(t.timestamp() / 3600 * 0.37 + lat)
+
+
 def air(q):
     lat, lon = float(q["latitude"]), float(q["longitude"])
     times = hours_range(int(q.get("past_days", 0)), int(q.get("forecast_days", 1)))
-    pm = [pm25(lat, lon, t) for t in times]
+    now = datetime.now(timezone.utc)
+    pm = [round(pm25(lat, lon, t) * forecast_error(lat, t, now), 1) for t in times]
     hourly = {
         "time": [t.strftime("%Y-%m-%dT%H:%M") for t in times],
         "pm2_5": pm,

@@ -12,6 +12,7 @@ test.describe("city page", () => {
     await expect(page.getByText("PM2.5", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Календарь смога" })).toBeVisible();
     await expect(page.getByText("Лучшее время для прогулки")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Насколько точен прогноз" })).toBeVisible();
   });
 
   test("AI advisor answers for a profile and a question", async ({ page }) => {
