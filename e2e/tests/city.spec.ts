@@ -60,3 +60,11 @@ test("API documentation is reachable through the site", async ({ page, request }
   const docs = await request.get("/api/backend/docs");
   expect(docs.headers()["content-type"]).toContain("text/html");
 });
+
+test("weekly summary block shows two-week comparison and AI text", async ({ page }) => {
+  await page.goto("/city/temirtau");
+  const weekly = page.locator("section", { hasText: "Итоги недели" });
+  await expect(weekly.getByText("Средний AQI")).toBeVisible();
+  await expect(weekly.getByText("ИИ · mock-model")).toBeVisible();
+  await expect(weekly).toContainText("Тестовый ответ ИИ");
+});
