@@ -87,6 +87,21 @@ export interface RankingItem {
   hours: number;
 }
 
+export interface LeadAccuracy {
+  leadHours: number;
+  samples: number;
+  maePm25: number | null;
+  maeAqi: number | null;
+  biasAqi: number | null;
+  categoryHit: number | null;
+}
+
+export interface Accuracy {
+  city: string | null;
+  days: number;
+  leads: LeadAccuracy[];
+}
+
 export interface Status {
   lastRun: {
     startedAt: string;

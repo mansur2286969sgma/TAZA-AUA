@@ -54,6 +54,26 @@ const ru = {
     more: "Подробнее →",
   },
   digest: { title: "Сводка по Казахстану" },
+  accuracy: {
+    title: "Насколько точен прогноз",
+    hint: "Прогнозы, сделанные за 6–72 часа, сравниваются с тем, что потом показала та же модель (за 30 дней).",
+    lead: (h: number) => `за ${h} ч`,
+    error: "Ошибка AQI",
+    hit: "Категория угадана",
+    bias: "Смещение",
+    samples: "Проверок",
+    collecting:
+      "Собираем статистику: прогнозы сохраняются каждый час, первые оценки появятся через 6–8 часов работы сервера.",
+    summary: (err: string, hit: string) => [
+      `Прогноз на сутки вперёд в среднем ошибается на `,
+      `±${err} AQI`,
+      ` и угадывает категорию воздуха в `,
+      hit,
+      ` случаев.`,
+    ],
+    over: "завышает",
+    under: "занижает",
+  },
   telegram: {
     title: "Оповещения о смоге",
     text: (city: string) =>
@@ -212,6 +232,26 @@ const en: Dict = {
     more: "Details →",
   },
   digest: { title: "Kazakhstan summary" },
+  accuracy: {
+    title: "How accurate is the forecast",
+    hint: "Forecasts made 6–72 hours ahead are compared with what the same model later showed (last 30 days).",
+    lead: (h: number) => `${h} h ahead`,
+    error: "AQI error",
+    hit: "Category right",
+    bias: "Bias",
+    samples: "Checks",
+    collecting:
+      "Collecting statistics: forecasts are saved every hour, the first scores appear after 6–8 hours of server uptime.",
+    summary: (err: string, hit: string) => [
+      `A day-ahead forecast is off by `,
+      `±${err} AQI`,
+      ` on average and gets the air category right `,
+      hit,
+      ` of the time.`,
+    ],
+    over: "too high",
+    under: "too low",
+  },
   telegram: {
     title: "Smog alerts",
     text: (city: string) =>

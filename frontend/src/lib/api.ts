@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { CityCard, CityDetail, RankingItem, Status } from "./types";
+import type { Accuracy, CityCard, CityDetail, RankingItem, Status } from "./types";
 
 const BASE = (process.env.BACKEND_API_URL ?? "http://localhost:8081/api").replace(/\/$/, "");
 
@@ -33,3 +33,5 @@ export const getCity = (slug: string) => get<CityDetail>(`/cities/${encodeURICom
 export const getRanking = (period: string) =>
   get<{ period: string; items: RankingItem[] }>(`/ranking?period=${encodeURIComponent(period)}`);
 export const getStatus = () => get<Status>("/status");
+export const getAccuracy = (slug: string, days = 30) =>
+  get<Accuracy>(`/accuracy?city=${encodeURIComponent(slug)}&days=${days}`);

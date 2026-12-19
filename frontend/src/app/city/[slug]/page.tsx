@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Advisor } from "@/components/Advisor";
 import { AqiBadge } from "@/components/AqiBadge";
 import { ErrorState } from "@/components/ErrorState";
+import { ForecastAccuracy } from "@/components/ForecastAccuracy";
 import { Heatmap } from "@/components/Heatmap";
 import { Legend } from "@/components/Legend";
 import { Pollutants } from "@/components/Pollutants";
@@ -12,7 +13,7 @@ import { ProfileChart } from "@/components/ProfileChart";
 import { StaleBanner } from "@/components/StaleBanner";
 import { TelegramCard } from "@/components/TelegramCard";
 import { TimelineChart } from "@/components/TimelineChart";
-import { BackendError, getCity, getStatus } from "@/lib/api";
+import { BackendError, getAccuracy, getCity, getStatus } from "@/lib/api";
 import { changeLabel, dateTimeLabel, fmt, timeLabel } from "@/lib/format";
 import { cityName, regionName, t } from "@/lib/i18n";
 import { getLang } from "@/lib/lang";
@@ -42,6 +43,7 @@ export default async function CityPage({ params }: Props) {
   let d: CityDetail;
   // Status is optional decoration (Telegram button) — never fail the page because of it.
   const statusPromise = getStatus().catch(() => null);
+  const accuracyPromise = getAccuracy(slug).catch(() => null);
   try {
     d = await getCity(slug);
   } catch (e) {
@@ -49,7 +51,8 @@ export default async function CityPage({ params }: Props) {
     return <ErrorState title={dict.errors.offlineTitle} message={dict.errors.offline} />;
   }
 
-  const bot = (await statusPromise)?.telegram;
+  const [status, accuracy] = await Promise.all([statusPromise, accuracyPromise]);
+  const bot = status?.telegram;
   const tz = d.tzOffsetHours;
   const cur = d.current;
   const change = changeLabel(d.change24h, lang);
@@ -128,6 +131,8 @@ export default async function CityPage({ params }: Props) {
             <p className="mb-3 text-sm text-muted">{c.worstHoursHint}</p>
             <ProfileChart profile={d.hourlyProfile} lang={lang} />
           </section>
+
+          {accuracy && <ForecastAccuracy data={accuracy} lang={lang} />}
         </div>
 
         <div className="min-w-0 space-y-5">
