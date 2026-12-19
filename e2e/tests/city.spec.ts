@@ -50,3 +50,13 @@ test("Telegram card links to the bot with a deep link for the city", async ({ pa
   const link = page.getByRole("link", { name: "Подписаться в Telegram" });
   await expect(link).toHaveAttribute("href", "https://t.me/TazaAuaTestBot?start=temirtau");
 });
+
+test("API documentation is reachable through the site", async ({ page, request }) => {
+  const spec = await (await request.get("/api/backend/openapi.json")).json();
+  expect(spec.openapi).toBe("3.1.0");
+  expect(Object.keys(spec.paths)).toContain("/cities/{slug}");
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "API", exact: true })).toHaveAttribute("href", "/api/backend/docs");
+  const docs = await request.get("/api/backend/docs");
+  expect(docs.headers()["content-type"]).toContain("text/html");
+});

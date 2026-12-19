@@ -107,6 +107,8 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 
 ## API
 
+Интерактивная документация: **`/api/backend/docs`** на сайте (Swagger UI), спецификация OpenAPI 3.1 — `/api/backend/openapi.json`.
+
 | Метод | Путь | Что делает |
 |---|---|---|
 | GET | `/api/cities` | все города с текущим AQI |
@@ -121,7 +123,7 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 ## Тесты
 
 ```bash
-cd backend && cargo test       # 53 теста: AQI, парсинг, ретраи, аналитика, точность прогноза, ИИ и лимиты, бот, API
+cd backend && cargo test       # 66 тестов: AQI, парсинг, ретраи, аналитика, точность прогноза, ИИ и лимиты, бот, API
 cd frontend && npm test        # форматирование времени, цветов, переводов
 ```
 
