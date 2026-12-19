@@ -1,57 +1,65 @@
 # Taza Aua 🌬️
 
-> **English:** Taza Aua (“clean air” in Kazakh) is an air-quality map for 18 cities of Kazakhstan. It shows the US AQI,
-> PM2.5 and other pollutants, a 7-day history, a 4-day forecast, a day × hour “smog calendar”, a city ranking and an
-> AI advisor that tells people — kids, people with asthma, runners, older adults — when it is safer to go outside.
-> Built with **Rust (axum + SQLite)**, **Next.js 16**, **Docker** and any OpenAI-compatible LLM (Gemini / Ollama).
-> The interface is available in **Russian and English** (switch in the header).
+> **English:** Taza Aua (“clean air” in Kazakh) is an air-quality service for 18 cities of Kazakhstan. It shows the
+> US AQI, PM2.5 and other pollutants, a 7-day history and a 4-day forecast, a day × hour “smog calendar”, a city
+> ranking and comparison, and measures **how accurate the forecast actually was**. An AI advisor tells people — kids,
+> people with asthma, runners, older adults — when it is safer to go outside, and a **Telegram bot** sends smog alerts.
+> Built with **Rust (axum + SQLite)**, **Next.js 16**, **Docker** and any OpenAI-compatible LLM (Gemini / Ollama),
+> covered by unit, API and end-to-end (Playwright) tests in CI. The interface is available in **Russian and English**.
 
-
-**Таза ауа** — «чистый воздух» по-казахски. Карта качества воздуха в 18 городах Казахстана: AQI, PM2.5 и другие
-загрязнители, история, прогноз на 4 дня и ИИ-советник, который подсказывает, когда безопаснее выходить на улицу.
+**Таза ауа** — «чистый воздух» по-казахски. Качество воздуха в 18 городах Казахстана: AQI, PM2.5 и другие
+загрязнители, история, прогноз, ИИ-советы и оповещения о смоге в Telegram.
 
 Зимой в Караганде, Темиртау, Астане и других городах с угольным отоплением стоит смог, а удобных данных мало.
 Taza Aua собирает их в одном месте и объясняет простым языком.
 
 ## Возможности
 
-- 🗺️ Карта городов с цветными маркерами AQI, поиск и сортировка
-- 📈 График AQI за 7 дней + прогноз на 4 дня (с подсказками по наведению)
-- 🧪 Загрязнители PM2.5, PM10, NO₂, SO₂, O₃, CO в сравнении с нормами ВОЗ 2021
-- 🗓️ «Календарь смога» — тепловая карта AQI день × час за 30 дней
-- 🕗 «Когда воздух хуже всего» — средний PM2.5 по часам суток за 30 дней
-- 🎯 «Насколько точен прогноз»: ошибка прогноза на 6/24/48/72 часа по сравнению с фактом
-- 🚶 Лучшее 2-часовое окно для прогулки в ближайшие сутки
-- ⚖️ Сравнение двух городов: общий график PM2.5, таблица показателей
-- 🏆 Рейтинг городов за сутки / неделю / месяц
-- ⬇️ Выгрузка почасовых данных в CSV для анализа в Excel / pandas
-- 📱 Адаптивная вёрстка для телефона
-- 🌐 Русский и английский интерфейс (переключатель RU/EN), ИИ отвечает на выбранном языке
-- 📰 ИИ-сводка по стране на главной: где хуже и лучше всего прямо сейчас
-- 🔔 Telegram-бот: воздух в городе по запросу и оповещения о смоге (с гистерезисом и защитой от спама)
-- ✨ ИИ-советник с профилями (ребёнок, астма, спорт, пожилой) и свободными вопросами.
-  Работает с любым OpenAI-совместимым API (Gemini, Ollama/Qwen). Без ИИ — честный режим «по правилам»
+**Карта и данные**
+- 🗺️ Карта городов с цветными маркерами AQI, поиск и сортировка, ИИ-сводка по стране на главной
+- 📈 AQI за 7 дней + прогноз на 4 дня; загрязнители PM2.5, PM10, NO₂, SO₂, O₃, CO в сравнении с нормами ВОЗ 2021
+- 🏆 Рейтинг городов за сутки / неделю / месяц и ⚖️ сравнение любых двух городов
+- ⬇️ Выгрузка почасовых данных в CSV для Excel / pandas
 
-## Стек
+**Аналитика**
+- 🗓️ «Календарь смога» — тепловая карта AQI день × час за 30 дней
+- 🕗 «Когда воздух хуже всего» — средний PM2.5 по часам суток (виден вечерний пик печного отопления)
+- 🚶 Лучшее 2-часовое окно для прогулки в ближайшие сутки
+- 🎯 «Насколько точен прогноз» — ошибка прогнозов на 6/24/48/72 часа по сравнению с фактом
+
+**ИИ и оповещения**
+- ✨ ИИ-советник с профилями (ребёнок, астма, спорт, пожилой) и свободными вопросами.
+  Любой OpenAI-совместимый API (Gemini, Ollama/Qwen). Без ИИ — честно подписанный режим «по правилам»
+- 🔔 Telegram-бот: воздух по запросу и оповещения о смоге и об улучшении воздуха
+
+**Удобство**
+- 🌐 Русский и английский интерфейс; 📱 вёрстка для телефона и установка как приложение (PWA)
+- ⚠️ Предупреждение, если источник данных недоступен и показаны старые значения
+
+## Как устроено
+
+```
+                 ┌──────────── каждый час ────────────┐
+Open-Meteo ────► │ Rust collector (ретраи, дозагрузка │ ──► SQLite ──► axum API ──► Next.js ──► браузер
+(модель CAMS)    │ пропусков, снимки прогнозов)       │                  │   ▲
+                 └────────────────────────────────────┘                  │   └── Caddy (HTTPS) в проде
+                                                                         ├──► LLM (Gemini / Ollama): советы, сводка
+                                                                         └──► Telegram Bot API: команды, оповещения
+```
 
 | Часть | Технологии |
 |---|---|
-| Backend | Rust, axum, sqlx, SQLite, tokio (фоновый сборщик данных раз в час) |
-| Frontend | Next.js 16, React 19, TypeScript, Tailwind 4, Leaflet |
-| ИИ | OpenAI-compatible Chat API (Gemini / Ollama) |
+| Backend | Rust, axum, sqlx, SQLite, tokio — API, сборщик данных, Telegram-бот |
+| Frontend | Next.js 16 (App Router, SSR), React 19, TypeScript, Tailwind 4, Leaflet |
+| ИИ | OpenAI-compatible Chat API (Gemini / Ollama), лимиты на всех и на каждого посетителя |
 | Данные | Open-Meteo Air Quality API (модель CAMS), без ключа |
-| Инфраструктура | Docker Compose, GitHub Actions |
-
-```
-Open-Meteo ──► Rust collector ──► SQLite ──► axum API ──► Next.js (SSR + proxy) ──► браузер
-                                              │
-                                              └──► LLM (Gemini / Ollama) — ИИ-советник
-```
+| Инфраструктура | Docker Compose, Caddy (HTTPS), GitHub Actions |
+| Тесты | cargo test (unit + API + бот), node:test, Playwright (e2e, десктоп и телефон) |
 
 ## Запуск
 
 ```bash
-cp .env.example .env        # ключ ИИ — по желанию
+cp .env.example .env        # ключ ИИ и токен Telegram-бота — по желанию
 docker compose up -d --build
 ```
 
@@ -68,9 +76,15 @@ docker compose up -d --build
 ### Без Docker
 
 ```bash
-cd backend && cargo run                 # http://localhost:8081/api
+cd backend && cargo run                     # http://localhost:8081/api
 cd frontend && npm install && npm run dev   # http://localhost:3000
 ```
+
+### Без интернета
+
+`tools/mock-open-meteo/server.py` — детерминированная замена Open-Meteo, ИИ и Telegram Bot API
+(только стандартная библиотека Python). `docker compose -f compose.yml -f compose.e2e.yml up` поднимает сайт на этих
+данных — ключи и интернет не нужны.
 
 ## Telegram-бот (по желанию)
 
@@ -78,7 +92,7 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 2. Впишите его в `.env`: `TELEGRAM_BOT_TOKEN=...` (и `SITE_URL`, чтобы в сообщениях были ссылки на сайт).
 3. Перезапустите: `docker compose up -d`. На странице каждого города появится кнопка «Подписаться в Telegram».
 
-Бот работает через long polling, поэтому публичный адрес и вебхук не нужны, он запустится даже на домашнем компьютере.
+Бот работает через long polling, поэтому публичный адрес и вебхук не нужны — он запустится даже на домашнем компьютере.
 
 | Команда | Что делает |
 |---|---|
@@ -88,25 +102,26 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 | `/list`, `/unsubscribe …`, `/stop` | управление подписками (до 5 городов) |
 | `/lang en` | English |
 
-Повторное «смог!» по тому же городу — не чаще раза в 6 часов. Если пользователь заблокировал бота, его подписки удаляются.
+Повторное «смог!» по тому же городу — не чаще раза в 6 часов. Если подписаться во время смога, следующим придёт
+сообщение об улучшении, а не дубль. Если пользователь заблокировал бота, его подписки удаляются.
 
 ## API
 
 | Метод | Путь | Что делает |
 |---|---|---|
 | GET | `/api/cities` | все города с текущим AQI |
-| GET | `/api/cities/{slug}` | история, прогноз, статистика, лучшее окно |
+| GET | `/api/cities/{slug}` | история, прогноз, календарь смога, статистика, лучшее окно |
 | GET | `/api/ranking?period=24h\|7d\|30d` | рейтинг по PM2.5 |
-| POST | `/api/cities/{slug}/advice` | `{ "profile": "child", "question": "..." }` → совет |
+| GET | `/api/accuracy?city=karaganda&days=30` | точность прогноза на 6/24/48/72 ч |
 | GET | `/api/cities/{slug}/export.csv?days=30` | почасовые данные в CSV (до 92 дней) |
-| GET | `/api/accuracy?city=karaganda&days=30` | точность прогноза по горизонтам |
-| GET | `/api/digest` | ИИ-сводка по всем городам (кэш на час) |
-| GET | `/api/status` | состояние сборщика и ИИ |
+| POST | `/api/cities/{slug}/advice` | `{ "profile": "child", "question": "...", "lang": "en" }` → совет |
+| GET | `/api/digest?lang=en` | ИИ-сводка по всем городам (кэш на час) |
+| GET | `/api/status` | свежесть данных, последний сбор, ИИ, Telegram |
 
 ## Тесты
 
 ```bash
-cd backend && cargo test       # unit + API-тесты (AQI, парсинг, ретраи, аналитика, ИИ-фолбэк)
+cd backend && cargo test       # 53 теста: AQI, парсинг, ретраи, аналитика, точность прогноза, ИИ и лимиты, бот, API
 cd frontend && npm test        # форматирование времени, цветов, переводов
 ```
 
@@ -117,17 +132,13 @@ docker compose -f compose.yml -f compose.e2e.yml up -d --build --wait
 cd e2e && npm ci && npx playwright install chromium && npx playwright test
 ```
 
-CI на каждый push: clippy + тесты backend, линтер + тесты + сборка frontend, сборка Docker-образов и e2e-тесты.
-
-## Разработка без интернета
-
-`tools/mock-open-meteo/server.py` — детерминированная замена Open-Meteo и ИИ (только стандартная библиотека Python).
-`docker compose -f compose.yml -f compose.e2e.yml up` поднимает сайт на этих данных, ключи и интернет не нужны.
+CI на каждый push: clippy + тесты backend → линтер, тесты и сборка frontend → сборка Docker-образов и 17 e2e-сценариев.
 
 ## Честно о данных
 
 Это модельные оценки CAMS (Copernicus) для точки города, а не показания конкретной станции. Тренды и смог модель
-показывает хорошо, но в отдельных районах может ошибаться. Советы — общие, не медицинские.
+показывает хорошо, но в отдельных районах может ошибаться. Точность прогноза считается по той же модели: прогноз
+сравнивается с её более поздней оценкой того же часа. Советы — общие, не медицинские.
 
 ---
-Версия 0.2.0-alpha · Мансур, North Kazakhstan University
+Версия 0.3.0-alpha · Мансур, North Kazakhstan University

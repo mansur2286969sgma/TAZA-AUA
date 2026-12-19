@@ -156,8 +156,8 @@ export default async function AboutPage() {
 
       <section className="card p-6 text-sm text-slate-300">
         <h2 className="mb-2 text-lg font-semibold text-white">{x.stack}</h2>
-        Rust (axum, sqlx, SQLite) · Next.js 16 + React 19 + Tailwind 4 · Leaflet · Docker Compose · OpenAI-compatible
-        LLM (Gemini, Ollama/Qwen)
+        Rust (axum, sqlx, SQLite) · Next.js 16 + React 19 + Tailwind 4 · Leaflet · Docker Compose + Caddy ·
+        OpenAI-compatible LLM (Gemini, Ollama/Qwen) · Telegram Bot API · Playwright
       </section>
     </div>
   );
