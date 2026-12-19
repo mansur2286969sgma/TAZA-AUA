@@ -164,6 +164,7 @@ pub enum Command {
     List,
     Threshold(Option<String>),
     Lang(Option<String>),
+    Week(Option<String>),
     /// Free text — treated as a city name.
     Text(String),
     Unknown,
@@ -190,6 +191,7 @@ pub fn parse_command(text: &str) -> Command {
         "list" => Command::List,
         "threshold" => Command::Threshold(arg),
         "lang" => Command::Lang(arg),
+        "week" => Command::Week(arg),
         _ => Command::Unknown,
     }
 }
@@ -389,6 +391,7 @@ impl Bot {
                  /now Караганда — воздух сейчас\n\
                  /subscribe Караганда — присылать оповещения о смоге\n\
                  /list — мои подписки\n\
+                 /week Караганда — итоги недели (подписчикам приходят по воскресеньям)\n\
                  /threshold {threshold} — порог оповещений по AQI (сейчас {threshold})\n\
                  /unsubscribe Караганда — отписаться, /stop — от всех\n\
                  /lang en — English\n\n\
@@ -399,6 +402,7 @@ impl Bot {
                  /now Karaganda — air right now\n\
                  /subscribe Karaganda — get smog alerts\n\
                  /list — my subscriptions\n\
+                 /week Karaganda — weekly summary (subscribers get it on Sundays)\n\
                  /threshold {threshold} — AQI alert threshold (now {threshold})\n\
                  /unsubscribe Karaganda — unsubscribe, /stop — from all\n\
                  /lang ru — русский\n\n\
@@ -681,6 +685,22 @@ impl Bot {
                     .await?;
                 Self::help(new, settings.threshold)
             }
+            Command::Week(arg) => {
+                let targets: Vec<City> = match arg {
+                    Some(q) => match find_city(&cities, &q) {
+                        Some(c) => vec![c.clone()],
+                        None => return Ok(Self::city_not_found(lang, &q)),
+                    },
+                    None => self.subscriptions(chat_id).await?,
+                };
+                if targets.is_empty() {
+                    return Ok(usage(
+                        "Напишите город: /week Караганда",
+                        "Type a city: /week Karaganda",
+                    ));
+                }
+                self.weekly_text(&targets, lang).await?
+            }
             Command::Unknown => usage(
                 "Не знаю такую команду. /help — список команд.",
                 "Unknown command. /help lists the commands.",
@@ -767,6 +787,43 @@ impl Bot {
         Ok(out)
     }
 
+    async fn weekly_text(&self, cities: &[City], lang: Lang) -> sqlx::Result<String> {
+        let mut parts = Vec::new();
+        for city in cities {
+            let report = crate::weekly::compute(&self.pool, city, self.tz_offset).await?;
+            let name = if lang == Lang::En {
+                &city.name_en
+            } else {
+                &city.name
+            };
+            parts.push(format!(
+                "📅 <b>{name}</b>\n{}",
+                crate::weekly::rules_text(&report, lang)
+            ));
+        }
+        Ok(parts.join("\n\n"))
+    }
+
+    /// One weekly message per chat, covering all of its cities.
+    pub async fn weekly_messages(&self) -> anyhow::Result<Vec<(i64, String)>> {
+        let chats: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT DISTINCT c.chat_id, c.lang FROM tg_chats c JOIN tg_subscriptions s ON s.chat_id = c.chat_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::new();
+        for (chat_id, lang) in chats {
+            let lang = lang_of(&lang);
+            let cities = self.subscriptions(chat_id).await?;
+            let head = lang.pick("🗓 Итоги недели", "🗓 Weekly summary");
+            out.push((
+                chat_id,
+                format!("{head}\n\n{}", self.weekly_text(&cities, lang).await?),
+            ));
+        }
+        Ok(out)
+    }
+
     async fn forget_chat(&self, chat_id: i64) {
         let result = async {
             sqlx::query("DELETE FROM tg_subscriptions WHERE chat_id = ?")
@@ -794,6 +851,15 @@ impl Bot {
             Err(e) => tracing::warn!(chat_id, "send failed: {e}"),
         }
     }
+}
+
+/// Next Sunday 20:00 Kazakhstan time (15:00 UTC) strictly after `now`.
+pub fn next_weekly_send(now: chrono::DateTime<Utc>) -> chrono::DateTime<Utc> {
+    use chrono::{Datelike, Duration as D, TimeZone};
+    let days_to_sunday = (7 - now.weekday().num_days_from_sunday()) % 7;
+    let date = now.date_naive() + D::days(days_to_sunday as i64);
+    let at = Utc.from_utc_datetime(&date.and_hms_opt(15, 0, 0).expect("valid time"));
+    if at > now { at } else { at + D::days(7) }
 }
 
 /// Starts long polling and the alert loop (woken after every collector run).
@@ -826,6 +892,26 @@ pub fn spawn(bot: Arc<Bot>, tg: Arc<TelegramClient>, collected: Arc<Notify>) {
                     tracing::warn!("telegram polling failed: {e}");
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
+            }
+        }
+    });
+
+    let (week_bot, week_tg) = (bot.clone(), tg.clone());
+    tokio::spawn(async move {
+        loop {
+            let at = next_weekly_send(Utc::now());
+            let wait = (at - Utc::now()).to_std().unwrap_or_default();
+            tracing::info!("next weekly Telegram summary at {at}");
+            tokio::time::sleep(wait).await;
+            match week_bot.weekly_messages().await {
+                Ok(messages) => {
+                    tracing::info!(count = messages.len(), "sending weekly summaries");
+                    for (chat_id, text) in messages {
+                        week_bot.deliver(&week_tg, chat_id, &text).await;
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+                Err(e) => tracing::error!("weekly summary failed: {e:#}"),
             }
         }
     });
@@ -876,6 +962,10 @@ mod tests {
         assert_eq!(
             parse_command("Караганда"),
             Command::Text("Караганда".into())
+        );
+        assert_eq!(
+            parse_command("/week астана"),
+            Command::Week(Some("астана".into()))
         );
         assert_eq!(parse_command("/dance"), Command::Unknown);
     }
@@ -945,6 +1035,31 @@ mod tests {
         assert_eq!(
             decide_alert(false, Some("2026-12-19T05:00:00"), 180.0, 150.0, now),
             Some(Alert::Smog)
+        );
+    }
+
+    #[test]
+    fn weekly_send_is_next_sunday_evening_in_kazakhstan() {
+        use chrono::TimeZone;
+        let utc = |s: &str| {
+            Utc.from_utc_datetime(&NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap())
+        };
+        // 2026-12-19 is a Saturday.
+        assert_eq!(
+            next_weekly_send(utc("2026-12-19T12:00:00")),
+            utc("2026-12-20T15:00:00")
+        );
+        assert_eq!(
+            next_weekly_send(utc("2026-12-20T14:59:00")),
+            utc("2026-12-20T15:00:00")
+        );
+        assert_eq!(
+            next_weekly_send(utc("2026-12-20T15:00:00")),
+            utc("2026-12-27T15:00:00")
+        );
+        assert_eq!(
+            next_weekly_send(utc("2026-12-21T00:00:00")),
+            utc("2026-12-27T15:00:00")
         );
     }
 

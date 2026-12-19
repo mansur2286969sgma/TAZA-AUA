@@ -263,6 +263,106 @@ pub fn forecast_accuracy(pairs: &[crate::db::ForecastPair], leads: &[i64]) -> Ve
         .collect()
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DayStat {
+    /// Local date "YYYY-MM-DD".
+    pub date: String,
+    pub avg_aqi: f64,
+    pub avg_pm25: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekStats {
+    /// First and last local date of the week (inclusive).
+    pub from: String,
+    pub to: String,
+    pub days_with_data: usize,
+    pub avg_aqi: Option<f64>,
+    pub avg_pm25: Option<f64>,
+    pub days_above_who: usize,
+    /// Hours with AQI 151+ ("unhealthy" or worse).
+    pub smog_hours: usize,
+    pub worst_day: Option<DayStat>,
+    pub best_day: Option<DayStat>,
+}
+
+/// Daily means by local date (days with at least 18 hours of data).
+fn daily(hours: &[Hour], tz_offset: i64) -> Vec<DayStat> {
+    use std::collections::BTreeMap;
+    let mut days: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
+    for h in hours {
+        if let (Some(date), Some(aqi)) = (local_date(&h.ts, tz_offset), aqi_of(h)) {
+            let entry = days.entry(date).or_default();
+            entry.0.push(aqi);
+            if let Some(pm) = h.pm2_5 {
+                entry.1.push(pm);
+            }
+        }
+    }
+    days.into_iter()
+        .filter(|(_, (aqi, _))| aqi.len() >= 18)
+        .map(|(date, (aqi, pm))| DayStat {
+            date,
+            avg_aqi: aqi::mean(aqi).unwrap_or_default().round(),
+            avg_pm25: aqi::mean(pm).map(aqi::round1),
+        })
+        .collect()
+}
+
+/// Statistics for the 7 local days before `today` (exclusive), and for the 7 days before that.
+/// `hours` should cover at least the last 15 days and contain past hours only.
+pub fn week_pair(
+    hours: &[Hour],
+    tz_offset: i64,
+    today: chrono::NaiveDate,
+) -> (WeekStats, WeekStats) {
+    let days = daily(hours, tz_offset);
+    let week = |end: chrono::NaiveDate| {
+        let start = end - Duration::days(7);
+        let fmt = |d: chrono::NaiveDate| d.format("%Y-%m-%d").to_string();
+        let (from, to) = (fmt(start), fmt(end - Duration::days(1)));
+        let in_week: Vec<&DayStat> = days
+            .iter()
+            .filter(|d| d.date >= from && d.date <= to)
+            .collect();
+        let window: Vec<&Hour> = hours
+            .iter()
+            .filter(|h| local_date(&h.ts, tz_offset).is_some_and(|d| d >= from && d <= to))
+            .collect();
+        WeekStats {
+            days_with_data: in_week.len(),
+            avg_aqi: aqi::mean(window.iter().filter_map(|h| aqi_of(h))).map(f64::round),
+            avg_pm25: aqi::mean(window.iter().filter_map(|h| h.pm2_5)).map(aqi::round1),
+            days_above_who: in_week
+                .iter()
+                .filter(|d| d.avg_pm25.is_some_and(|pm| pm > aqi::WHO_PM25_DAILY))
+                .count(),
+            smog_hours: window
+                .iter()
+                .filter(|h| aqi_of(h).is_some_and(|a| a.round() > 150.0))
+                .count(),
+            worst_day: in_week
+                .iter()
+                .max_by(|a, b| a.avg_aqi.total_cmp(&b.avg_aqi))
+                .map(|d| (*d).clone()),
+            best_day: in_week
+                .iter()
+                .min_by(|a, b| a.avg_aqi.total_cmp(&b.avg_aqi))
+                .map(|d| (*d).clone()),
+            from,
+            to,
+        }
+    };
+    (week(today), week(today - Duration::days(7)))
+}
+
+/// Local "today" for the given offset.
+pub fn local_today(tz_offset: i64) -> chrono::NaiveDate {
+    (Utc::now().naive_utc() + Duration::hours(tz_offset)).date()
+}
+
 pub fn worst<'a>(hours: &'a [Hour], from: &str, to: &str) -> Option<&'a Hour> {
     hours
         .iter()
@@ -331,6 +431,42 @@ mod tests {
         assert_eq!(acc[1].category_hit, Some(0.0), "unhealthy vs moderate");
         assert_eq!(acc[2].samples, 0);
         assert_eq!(acc[2].mae_aqi, None);
+    }
+
+    #[test]
+    fn week_pair_compares_last_7_days_with_the_7_before() {
+        // 14 days: the first week clean (AQI 40), the last week smoggy (AQI 160, one day 220).
+        let mut hours = Vec::new();
+        for d in 1..=14 {
+            let date = format!("2026-12-{d:02}");
+            let aqi = if d <= 7 {
+                40.0
+            } else if d == 12 {
+                220.0
+            } else {
+                160.0
+            };
+            hours.extend((0..24).map(|h| Hour {
+                ts: format!("{date}T{h:02}:00"),
+                us_aqi: Some(aqi),
+                pm2_5: Some(aqi / 3.0),
+                ..Default::default()
+            }));
+        }
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let (this, prev) = week_pair(&hours, 0, today);
+        assert_eq!(
+            (this.from.as_str(), this.to.as_str()),
+            ("2026-12-08", "2026-12-14")
+        );
+        assert_eq!(this.days_with_data, 7);
+        assert_eq!(this.worst_day.as_ref().unwrap().date, "2026-12-12");
+        assert_eq!(this.worst_day.as_ref().unwrap().avg_aqi, 220.0);
+        assert_eq!(this.smog_hours, 7 * 24);
+        assert_eq!(this.days_above_who, 7);
+        assert_eq!(prev.avg_aqi, Some(40.0));
+        assert_eq!(prev.smog_hours, 0);
+        assert_eq!(prev.days_above_who, 0, "PM2.5 13.3 < 15");
     }
 
     #[test]

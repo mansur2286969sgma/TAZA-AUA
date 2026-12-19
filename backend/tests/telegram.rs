@@ -198,6 +198,30 @@ async fn alerts_fire_once_then_recover() {
     assert!(bot.pending_alerts().await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn week_command_and_sunday_messages() {
+    let bot = bot().await;
+    let reply = bot.handle(CHAT, "/week Караганда", None).await.unwrap();
+    assert!(reply.contains("📅 <b>Караганда</b>"), "{reply}");
+    assert!(
+        reply.contains("Неделя") || reply.contains("мало данных"),
+        "{reply}"
+    );
+
+    assert!(
+        bot.weekly_messages().await.unwrap().is_empty(),
+        "no subscribers yet"
+    );
+    bot.handle(CHAT, "/subscribe karaganda", None)
+        .await
+        .unwrap();
+    bot.handle(CHAT, "/subscribe astana", None).await.unwrap();
+    let messages = bot.weekly_messages().await.unwrap();
+    assert_eq!(messages.len(), 1, "one message per chat");
+    assert!(messages[0].1.starts_with("🗓 Итоги недели"));
+    assert!(messages[0].1.contains("Караганда") && messages[0].1.contains("Астана"));
+}
+
 // ---------------------------------------------------------------------------
 // HTTP glue against a fake Telegram Bot API
 // ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ use crate::lang::Lang;
 
 const SYSTEM_PROMPT: &str = include_str!("../prompts/advisor.md");
 const DIGEST_PROMPT: &str = include_str!("../prompts/digest.md");
+pub const WEEKLY_PROMPT: &str = include_str!("../prompts/weekly.md");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +75,19 @@ pub struct Advice {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub generated_at: String,
+}
+
+impl Advice {
+    /// A rule-based text without a note.
+    pub fn rules(text: String) -> Self {
+        Self {
+            text,
+            source: "rules",
+            model: None,
+            note: None,
+            generated_at: chrono::Utc::now().to_rfc3339(),
+        }
+    }
 }
 
 struct Llm {
@@ -321,6 +335,20 @@ impl Advisor {
         cache_key: String,
         lang: Lang,
     ) -> Advice {
+        self.summarize(DIGEST_PROMPT, data_json, rules_text, cache_key, lang)
+            .await
+    }
+
+    /// AI-written text from structured data (country digest, weekly report), cached by `cache_key`,
+    /// with a rule-based text as the fallback.
+    pub async fn summarize(
+        &self,
+        system_prompt: &str,
+        data_json: &str,
+        rules_text: String,
+        cache_key: String,
+        lang: Lang,
+    ) -> Advice {
         if let Some(hit) = self.cache.lock().await.get(&cache_key) {
             return hit.clone();
         }
@@ -346,7 +374,7 @@ impl Advisor {
         }
         match llm
             .complete(
-                DIGEST_PROMPT,
+                system_prompt,
                 &format!(
                     "{}\nDATA:\n{data_json}",
                     lang.pick3(

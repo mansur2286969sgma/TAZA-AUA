@@ -62,7 +62,7 @@ async fn every_documented_operation_works() {
     assert_eq!(spec["info"]["version"], env!("CARGO_PKG_VERSION"));
 
     let paths = spec["paths"].as_object().unwrap();
-    assert_eq!(paths.len(), 9, "update this test when adding endpoints");
+    assert_eq!(paths.len(), 10, "update this test when adding endpoints");
     for (path, ops) in paths {
         let uri = format!("/api{}", path.replace("{slug}", "karaganda"));
         for (method, op) in ops.as_object().unwrap() {

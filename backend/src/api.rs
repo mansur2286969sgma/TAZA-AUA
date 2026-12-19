@@ -34,6 +34,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/cities/{slug}", get(city_detail))
         .route("/api/cities/{slug}/advice", post(advice))
         .route("/api/cities/{slug}/export.csv", get(export_csv))
+        .route("/api/cities/{slug}/weekly", get(weekly_report))
         .route("/api/ranking", get(ranking))
         .route("/api/digest", get(digest))
         .route("/api/accuracy", get(accuracy))
@@ -694,4 +695,29 @@ async fn docs() -> axum::response::Html<&'static str> {
 </body>
 </html>"##,
     )
+}
+
+/// Weekly report for a city: numbers for the last 7 days vs the 7 before, plus an AI-written summary.
+async fn weekly_report(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<LangQuery>,
+) -> ApiResult<Json<Value>> {
+    let city = find_city(&s.pool, &slug).await?;
+    let lang = q.lang.unwrap_or_default();
+    let report = crate::weekly::compute(&s.pool, &city, s.tz_offset).await?;
+    let rules = crate::weekly::rules_text(&report, lang);
+    let text = if report.this_week.avg_aqi.is_some() {
+        let data = crate::weekly::ai_data(&city_name(&city, lang), &report).to_string();
+        // One AI text per city, language and week.
+        let key = format!("weekly:{}:{lang:?}:{}", city.slug, report.this_week.to);
+        s.advisor
+            .summarize(crate::ai::WEEKLY_PROMPT, &data, rules, key, lang)
+            .await
+    } else {
+        crate::ai::Advice::rules(rules)
+    };
+    Ok(Json(
+        json!({ "city": city.slug, "report": report, "summary": text }),
+    ))
 }

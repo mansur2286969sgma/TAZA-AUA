@@ -202,6 +202,71 @@
         }
       }
     },
+    "/cities/{slug}/weekly": {
+      "get": {
+        "operationId": "getWeeklyReport",
+        "tags": [
+          "ai"
+        ],
+        "summary": "Weekly report: the last 7 full days vs the 7 before, with an AI-written summary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Lang"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string"
+                    },
+                    "report": {
+                      "type": "object",
+                      "properties": {
+                        "thisWeek": {
+                          "$ref": "#/components/schemas/WeekStats"
+                        },
+                        "previousWeek": {
+                          "$ref": "#/components/schemas/WeekStats"
+                        },
+                        "pm25ChangePct": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "description": "PM2.5 change vs the previous week, %; negative = cleaner"
+                        }
+                      }
+                    },
+                    "summary": {
+                      "$ref": "#/components/schemas/Advice"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/ranking": {
       "get": {
         "operationId": "getRanking",
@@ -1053,6 +1118,81 @@
           "source",
           "generatedAt"
         ]
+      },
+      "WeekStats": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First local date"
+          },
+          "to": {
+            "type": "string",
+            "description": "Last local date"
+          },
+          "daysWithData": {
+            "type": "integer"
+          },
+          "avgAqi": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "avgPm25": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "daysAboveWho": {
+            "type": "integer"
+          },
+          "smogHours": {
+            "type": "integer",
+            "description": "Hours with AQI 151+"
+          },
+          "worstDay": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "avgAqi": {
+                "type": "number"
+              },
+              "avgPm25": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "bestDay": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "avgAqi": {
+                "type": "number"
+              },
+              "avgPm25": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
       }
     }
   }

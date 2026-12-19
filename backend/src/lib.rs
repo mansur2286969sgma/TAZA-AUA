@@ -10,3 +10,4 @@ pub mod forecast;
 pub mod lang;
 pub mod openmeteo;
 pub mod telegram;
+pub mod weekly;

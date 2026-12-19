@@ -477,3 +477,52 @@ async fn kazakh_digest_advice_and_names() {
     let (_, body) = call(app().await, "GET", "/api/ranking?period=24h", None).await;
     assert_eq!(body["items"][0]["nameKk"], "Қарағанды");
 }
+
+#[tokio::test]
+async fn weekly_report_compares_two_weeks() {
+    let pool = db::connect("sqlite::memory:").await.unwrap();
+    let now = now_hour();
+    // 15 days back: the older week clean, the last 7 days smoggy.
+    let rows: Vec<HourRow> = (1..=15 * 24)
+        .map(|i| {
+            let aqi = if i > 8 * 24 { 50.0 } else { 170.0 };
+            HourRow {
+                ts: shift(&now, -i),
+                us_aqi: Some(aqi),
+                pm2_5: Some(aqi / 3.0),
+                ..Default::default()
+            }
+        })
+        .collect();
+    db::upsert_hours(&pool, 4, &rows).await.unwrap();
+    let app = router(AppState {
+        pool,
+        advisor: Arc::new(Advisor::new(None, 5).unwrap()),
+        tz_offset: 5,
+        bot_username: None,
+    });
+
+    let (status, body) = call(app.clone(), "GET", "/api/cities/karaganda/weekly", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let report = &body["report"];
+    assert_eq!(report["thisWeek"]["daysWithData"], 7, "{report}");
+    assert!(report["pm25ChangePct"].as_i64().unwrap() > 100, "{report}");
+    assert!(report["thisWeek"]["smogHours"].as_i64().unwrap() > 100);
+    assert_eq!(body["summary"]["source"], "rules");
+    assert!(
+        body["summary"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("грязнее"),
+        "{body}"
+    );
+
+    let (_, body) = call(app, "GET", "/api/cities/karaganda/weekly?lang=kk", None).await;
+    assert!(
+        body["summary"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("ластанды"),
+        "{body}"
+    );
+}
