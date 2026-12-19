@@ -172,9 +172,37 @@ fn digest_rules_mentions_worst_best_and_jump() {
         ("Атырау".to_owned(), 40.0, Some(-5.0)),
         ("Астана".to_owned(), 120.0, None),
     ];
-    let text = taza_aua_backend::api::digest_rules(&rows);
+    let text = taza_aua_backend::api::digest_rules(&rows, taza_aua_backend::lang::Lang::Ru);
     assert!(text.contains("Темиртау: AQI 180"));
     assert!(text.contains("Атырау: AQI 40"));
     assert!(text.contains("в 2 из 3 городов"));
     assert!(text.contains("+45 AQI"));
+}
+
+#[tokio::test]
+async fn english_digest_and_advice() {
+    let (_, body) = call(app().await, "GET", "/api/digest?lang=en", None).await;
+    assert!(
+        body["text"]
+            .as_str()
+            .unwrap()
+            .contains("The worst air is in Karaganda"),
+        "{body}"
+    );
+    let (_, body) = call(
+        app().await,
+        "POST",
+        "/api/cities/karaganda/advice",
+        Some(r#"{"profile":"elderly","lang":"en"}"#),
+    )
+    .await;
+    assert!(
+        body["text"]
+            .as_str()
+            .unwrap()
+            .contains("Right now in Karaganda"),
+        "{body}"
+    );
+    let (_, body) = call(app().await, "GET", "/api/ranking?period=24h", None).await;
+    assert_eq!(body["items"][0]["regionEn"], "Karaganda Region");
 }

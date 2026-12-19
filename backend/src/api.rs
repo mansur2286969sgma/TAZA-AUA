@@ -14,6 +14,7 @@ use crate::analysis::{self as an, Snapshot, Window};
 use crate::aqi::{self, Level};
 use crate::db::{self, City, Hour};
 use crate::error::{ApiError, ApiResult};
+use crate::lang::Lang;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -88,35 +89,60 @@ async fn list_cities(State(s): State<AppState>) -> ApiResult<Json<Vec<CityCard>>
 }
 
 /// Rule-based country summary; also the fallback when AI is off.
-pub fn digest_rules(rows: &[(String, f64, Option<f64>)]) -> String {
+pub fn digest_rules(rows: &[(String, f64, Option<f64>)], lang: Lang) -> String {
     if rows.is_empty() {
-        return "• Данных пока нет — сборщик ещё загружает информацию.".into();
+        return format!(
+            "• {}",
+            lang.pick(
+                "Данных пока нет — сборщик ещё загружает информацию.",
+                "No data yet — the collector is still downloading it."
+            )
+        );
     }
     let mut sorted = rows.to_vec();
     sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
     let worst = &sorted[0];
     let best = &sorted[sorted.len() - 1];
     let bad = sorted.iter().filter(|r| r.1 > 100.0).count();
-    let mut lines = vec![
-        format!(
-            "Хуже всего воздух в городе {}: AQI {:.0} — «{}».",
-            worst.0,
-            worst.1,
-            Level::from_aqi(worst.1).label()
-        ),
-        format!("Чище всего — {}: AQI {:.0}.", best.0, best.1),
-        format!("AQI выше 100 в {} из {} городов.", bad, sorted.len()),
-    ];
+    let level = Level::from_aqi(worst.1);
+    let mut lines = match lang {
+        Lang::Ru => vec![
+            format!(
+                "Хуже всего воздух в городе {}: AQI {:.0} — «{}».",
+                worst.0,
+                worst.1,
+                level.label()
+            ),
+            format!("Чище всего — {}: AQI {:.0}.", best.0, best.1),
+            format!("AQI выше 100 в {} из {} городов.", bad, sorted.len()),
+        ],
+        Lang::En => vec![
+            format!(
+                "The worst air is in {}: AQI {:.0} — “{}”.",
+                worst.0,
+                worst.1,
+                level.label_in(lang)
+            ),
+            format!("The cleanest is {}: AQI {:.0}.", best.0, best.1),
+            format!("AQI is above 100 in {} of {} cities.", bad, sorted.len()),
+        ],
+    };
     if let Some(jump) = sorted
         .iter()
         .filter(|r| r.2.is_some_and(|c| c >= 30.0))
         .max_by(|a, b| a.2.unwrap_or(0.0).total_cmp(&b.2.unwrap_or(0.0)))
     {
-        lines.push(format!(
-            "Сильнее всего за сутки ухудшилось в городе {}: +{:.0} AQI.",
-            jump.0,
-            jump.2.unwrap_or(0.0)
-        ));
+        let change = jump.2.unwrap_or(0.0);
+        lines.push(match lang {
+            Lang::Ru => format!(
+                "Сильнее всего за сутки ухудшилось в городе {}: +{change:.0} AQI.",
+                jump.0
+            ),
+            Lang::En => format!(
+                "The biggest jump in 24 hours: {} (+{change:.0} AQI).",
+                jump.0
+            ),
+        });
     }
     lines
         .into_iter()
@@ -125,7 +151,23 @@ pub fn digest_rules(rows: &[(String, f64, Option<f64>)]) -> String {
         .join("\n")
 }
 
-async fn digest(State(s): State<AppState>) -> ApiResult<Json<crate::ai::Advice>> {
+#[derive(Deserialize)]
+struct LangQuery {
+    lang: Option<Lang>,
+}
+
+fn city_name(city: &City, lang: Lang) -> String {
+    match lang {
+        Lang::Ru => city.name.clone(),
+        Lang::En => city.name_en.clone(),
+    }
+}
+
+async fn digest(
+    State(s): State<AppState>,
+    Query(q): Query<LangQuery>,
+) -> ApiResult<Json<crate::ai::Advice>> {
+    let lang = q.lang.unwrap_or_default();
     let now = an::now_hour();
     let cards = city_cards(&s.pool, &now).await?;
     let rows: Vec<(String, f64, Option<f64>)> = cards
@@ -133,14 +175,15 @@ async fn digest(State(s): State<AppState>) -> ApiResult<Json<crate::ai::Advice>>
         .filter_map(|c| {
             c.current
                 .as_ref()
-                .map(|cur| (c.city.name.clone(), cur.aqi, c.change_24h))
+                .map(|cur| (city_name(&c.city, lang), cur.aqi, c.change_24h))
         })
         .collect();
     let data: Vec<Value> = cards
         .iter()
         .filter_map(|c| {
             c.current.as_ref().map(|cur| {
-                json!({ "city": c.city.name, "aqi": cur.aqi, "level": cur.category.label,
+                json!({ "city": city_name(&c.city, lang), "aqi": cur.aqi,
+                        "level": cur.category.key.label_in(lang),
                         "pm25": cur.pm25, "aqiChange24h": c.change_24h })
             })
         })
@@ -148,7 +191,12 @@ async fn digest(State(s): State<AppState>) -> ApiResult<Json<crate::ai::Advice>>
     let data_json = serde_json::to_string(&data).unwrap_or_default();
     let advice = s
         .advisor
-        .digest(&data_json, digest_rules(&rows), format!("digest:{now}"))
+        .digest(
+            &data_json,
+            digest_rules(&rows, lang),
+            format!("digest:{lang:?}:{now}"),
+            lang,
+        )
         .await;
     Ok(Json(advice))
 }
@@ -281,7 +329,9 @@ struct RankingQuery {
 struct RankingItem {
     slug: String,
     name: String,
+    name_en: String,
     region: String,
+    region_en: String,
     avg_pm25: Option<f64>,
     avg_aqi: Option<f64>,
     max_aqi: Option<f64>,
@@ -320,7 +370,9 @@ async fn ranking(
                 avg_aqi,
                 slug: c.slug,
                 name: c.name,
+                name_en: c.name_en,
                 region: c.region,
+                region_en: c.region_en,
             }
         })
         .collect();
@@ -335,6 +387,7 @@ async fn ranking(
 #[derive(Deserialize)]
 struct AdviceRequest {
     profile: Option<Profile>,
+    lang: Option<Lang>,
     question: Option<String>,
 }
 
@@ -363,26 +416,27 @@ async fn advice(
         &an::shift(&now, 24),
     )
     .await?;
-    let ctx = build_context(&city, &hours, &now, s.tz_offset);
+    let lang = req.lang.unwrap_or_default();
+    let ctx = build_context(&city, &hours, &now, s.tz_offset, lang);
     let cache_key = question
         .is_none()
-        .then(|| format!("{}:{profile:?}:{now}", city.slug));
+        .then(|| format!("{}:{profile:?}:{lang:?}:{now}", city.slug));
     Ok(Json(
         s.advisor.advise(&ctx, profile, question, cache_key).await,
     ))
 }
 
-fn build_context(city: &City, hours: &[Hour], now: &str, tz: i64) -> AdviceContext {
+fn build_context(city: &City, hours: &[Hour], now: &str, tz: i64, lang: Lang) -> AdviceContext {
     let cur = an::current(hours, now);
     let aqi_now = cur.and_then(an::aqi_of).map(f64::round);
     let window = an::best_window(hours, now, tz, 2);
     let (next_min, next_max) = next_24h_range(hours, now);
     AdviceContext {
-        city: city.name.clone(),
+        city: city_name(city, lang),
         local_time_now: an::local_time_label(now, tz),
         aqi_now,
         level_now: aqi_now.map(Level::from_aqi),
-        level_label: aqi_now.map(|a| Level::from_aqi(a).label().to_owned()),
+        level_label: aqi_now.map(|a| Level::from_aqi(a).label_in(lang).to_owned()),
         pm25_now: cur.and_then(|h| h.pm2_5).map(aqi::round1),
         pm10_now: cur.and_then(|h| h.pm10).map(aqi::round1),
         temperature_c: cur.and_then(|h| h.temperature),
@@ -400,6 +454,7 @@ fn build_context(city: &City, hours: &[Hour], now: &str, tz: i64) -> AdviceConte
         }),
         best_window_aqi: window.map(|w| w.avg_aqi),
         who_daily_pm25_limit: aqi::WHO_PM25_DAILY,
+        lang,
     }
 }
 

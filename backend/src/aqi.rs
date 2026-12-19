@@ -43,6 +43,20 @@ impl Level {
         }
     }
 
+    pub fn label_in(self, lang: crate::lang::Lang) -> &'static str {
+        match lang {
+            crate::lang::Lang::Ru => self.label(),
+            crate::lang::Lang::En => match self {
+                Level::Good => "Good",
+                Level::Moderate => "Moderate",
+                Level::Sensitive => "Unhealthy for sensitive groups",
+                Level::Unhealthy => "Unhealthy",
+                Level::VeryUnhealthy => "Very unhealthy",
+                Level::Hazardous => "Hazardous",
+            },
+        }
+    }
+
     pub fn color(self) -> &'static str {
         match self {
             Level::Good => "#22c55e",
