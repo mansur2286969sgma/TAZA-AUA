@@ -67,7 +67,10 @@ def forecast_error(lat: float, t: datetime, now: datetime) -> float:
     lead = (t - now).total_seconds() / 3600
     if lead <= 0:
         return 1.0
-    return 1 + min(lead, 96) * 0.006 * math.sin(t.timestamp() / 3600 * 0.37 + lat)
+    lead = min(lead, 96)
+    # Like CAMS in coal-heated cities in winter: the further ahead, the more it underestimates smog.
+    underestimate = 1 - 0.003 * lead
+    return underestimate * (1 + lead * 0.006 * math.sin(t.timestamp() / 3600 * 0.37 + lat))
 
 
 def air(q):
