@@ -78,11 +78,11 @@ export default async function CityPage({ params }: Props) {
 
       <StaleBanner ts={cur?.ts} lang={lang} />
 
-      <section className="card grid gap-6 p-6 md:grid-cols-[auto_1fr]">
-        <div className="flex items-center gap-6">
+      <section className="card grid gap-6 p-4 sm:p-6 md:grid-cols-[auto_1fr]">
+        <div className="flex min-w-0 items-center gap-4 sm:gap-6">
           <AqiBadge aqi={cur?.aqi} size="lg" />
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-white">{name}</h1>
+          <div className="min-w-0">
+            <h1 className="break-words text-2xl font-semibold tracking-tight text-white sm:text-3xl">{name}</h1>
             <div className="text-sm text-muted">{regionName(d.city, lang)}</div>
             <div className="mt-3 text-xl font-medium" style={{ color: cur?.category.color }}>
               {cur ? dict.levels[cur.category.key] : dict.noData}
